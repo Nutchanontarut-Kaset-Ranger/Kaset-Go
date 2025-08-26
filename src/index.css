@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* ---------- THEME: ใช้แทน tailwind.config.js (Tailwind v4) ---------- */
+@theme {
+    --color-white: #FFFFFF;
+    --color-black: #000000;
+    --color-mint: #54BE8C;          /* primary: ปุ่มหลัก/แอคชันบวก */
+    --color-avocado: #618F00;       /* เน้นข้อความ/กราฟ */
+    --color-charcoal: #2C444C;      /* ข้อความหลัก */
+    --color-tangerine-red: #E74C3C; /* แจ้งเตือน/ข้อผิดพลาด */
+    --radius-xl2: 1.25rem;
+    --shadow-soft: 0 8px 28px rgba(0,0,0,.08);
+    --shadow-mint: 0 8px 24px rgba(84,190,140,.25);
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; min-height: 100vh; background: var(--color-white); color: var(--color-charcoal); }
+
+.btn {
+    position: relative;
+    padding: 0.75rem 1.5rem; /* smaller padding */
+    font-size: 0.9rem;       /* slightly smaller font size */
+    font-weight: 600;
+    color: #fff;
+    background: none;
+    border: none;
+    border-radius: 0.75rem; /* ~12px rounded corners */
+    cursor: pointer;
+    overflow: hidden;
+    transition: all 0.4s ease;
+    min-width: 100px;
+    z-index: 1;
+}
+
+.magnetic {
+    background: #54BE8C;
+    border: none;
+    overflow: visible;
+}
+
+.particles-field {
+    position: absolute;
+    inset: -100%;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.particle {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    background: #54BE8C;
+    border-radius: 50%;
+}
+
+.magnetic:hover .particles-field {
+    opacity: 1;
+}
+
+@keyframes particleFloat {
+    0% { transform: translate(var(--x), var(--y)) scale(0); }
+    50% { transform: translate(calc(var(--x) * -1), calc(var(--y) * -1)) scale(1); }
+    100% { transform: translate(var(--x), var(--y)) scale(0); }
+}
+
+/* ---------- Utilities/Components ---------- */
+@utility btn-primary {
+    @apply inline-flex items-center justify-center px-5 py-3 rounded-xl bg-mint text-white font-semibold shadow-mint hover:opacity-95 transition;
+}
+@utility btn-secondary {
+    @apply inline-flex items-center justify-center px-4 py-2 rounded-xl border border-mint text-mint hover:bg-mint/10 transition;
+}
+@utility btn-danger {
+    @apply inline-flex items-center justify-center px-4 py-2 rounded-xl bg-tangerine-red text-white hover:opacity-95 transition;
+}
+@utility heading { @apply text-charcoal font-semibold; }
+@utility muted { @apply text-charcoal/70; }
+@utility card { @apply bg-white border rounded-xl2 p-4 shadow-soft; }

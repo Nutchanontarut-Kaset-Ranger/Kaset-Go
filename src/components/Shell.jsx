@@ -55,6 +55,13 @@ export default function Shell({ children }){
                                         <span className="text-sm">{user.name}</span>
                                     </div>
                                     <button
+                                        onClick={()=> nav('/dev-bypass')}
+                                        className="px-3 py-1.5 rounded-xl border text-sm hover:bg-black/5"
+                                        title="Developer Bypass"
+                                    >
+                                        DevBypass
+                                    </button>
+                                    <button
                                         onClick={()=>{ logout(); nav("/"); }}
                                         className="px-3 py-1.5 rounded-xl bg-tangerine-red text-white text-sm hover:opacity-95"
                                     >
@@ -63,6 +70,7 @@ export default function Shell({ children }){
                                 </>
                             ) : (
                                 <>
+                                    <button onClick={()=> nav('/dev-bypass')} className="text-sm px-2 py-1 rounded-xl border hover:bg-black/5" title="Developer Bypass">DevBypass</button>
                                     <Link to="/login" className="text-sm hover:text-avocado">เข้าสู่ระบบ</Link>
                                     <Link to="/register" className="text-sm text-mint font-semibold">สมัครสมาชิก</Link>
                                 </>

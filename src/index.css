@@ -8,6 +8,7 @@
     --color-avocado: #618F00;       /* เน้นข้อความ/กราฟ */
     --color-charcoal: #2C444C;      /* ข้อความหลัก */
     --color-tangerine-red: #E74C3C; /* แจ้งเตือน/ข้อผิดพลาด */
+    --color-peach-yellow: #F7DDADff; /* สำหรับ navbar */
     --radius-xl2: 1.25rem;
     --shadow-soft: 0 8px 28px rgba(0,0,0,.08);
     --shadow-mint: 0 8px 24px rgba(84,190,140,.25);

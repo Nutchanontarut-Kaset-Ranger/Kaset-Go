@@ -4,6 +4,10 @@ import { useApp } from "../context/AppContext.jsx";
 import useParticleEffect from '../components/ParticleButtonEffect.js';
 import { motion } from 'framer-motion';
 import logoHero from '../assets/1000050318.webp';
+import Card from "../components/Card.jsx";
+import coverIntro from "../assets/view-green-forest-trees-with-co2.jpg";
+import coverHowto from "../assets/5274051.jpg";
+import coverMarket from "../assets/2359427.jpg";
 
 export default function LandingPage(){
     const [reveal, setReveal] = useState(false);
@@ -12,6 +16,14 @@ export default function LandingPage(){
     useEffect(() => {
         const t = setTimeout(() => setReveal(true), 40);
         return () => clearTimeout(t);
+    }, []);
+
+    // Ensure top-of-page on first paint and disable automatic scroll restoration
+    useEffect(() => {
+        if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+            window.history.scrollRestoration = 'manual';
+        }
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }, []);
 
     useEffect(() => {
@@ -71,15 +83,38 @@ export default function LandingPage(){
 
     const nav = useNavigate();
     const { user } = useApp();
+    const articles = [
+      {
+        id: 'intro',
+        title: 'คาร์บอนเครดิตคืออะไร?',
+        excerpt: 'สรุปความหมาย หลักการ และประโยชน์ต่อเกษตรกรและผู้ซื้อเครดิตแบบอ่านง่าย',
+        cover: coverIntro,
+        link: '#'
+      },
+      {
+        id: 'howto',
+        title: 'เริ่มต้นอย่างไร: ขั้นตอนการเข้าร่วม',
+        excerpt: 'ทำความเข้าใจขั้นตอนตั้งแต่สมัคร แปลงข้อมูล ไปจนถึงการสร้างเครดิต',
+        cover: coverHowto,
+        link: '#'
+      },
+      {
+        id: 'market',
+        title: 'ตลาดคาร์บอนเครดิตทำงานอย่างไร',
+        excerpt: 'ดูแนวโน้มราคา กลไกอุปสงค์-อุปทาน และตัวอย่างการซื้อขายในระบบ',
+        cover: coverMarket,
+        link: '#'
+      }
+    ];
     return (
         <motion.section
-          className="w-full min-h-screen flex items-center justify-center px-4 bg-white"
+          className="relative w-full min-h-screen flex flex-col items-center px-4 pb-32 bg-white overflow-x-hidden"
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -30 }}
           transition={{ duration: 0.45, ease: 'easeInOut' }}
         >
-            <div className="w-full flex flex-col items-center text-center gap-6">
+            <div className="w-full min-h-screen flex flex-col items-center justify-start pt-24 text-center gap-6">
                 <div className={`flex flex-col items-center gap-2 transition-all duration-700 ease-out will-change-transform 
                 ${reveal ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3'}`}>
                     <img
@@ -109,6 +144,110 @@ export default function LandingPage(){
                   <div className="particles-field" id="particleField"></div>
                 </button>
             </div>
+
+            {/* Simple workflow for new users */}
+            <section id="workflow" className="w-full max-w-6xl mx-auto mt-6 mb-16 px-2 sm:px-0 text-left">
+              <Card className="p-6">
+              <div className="mb-6">
+                <h2 className="text-2xl sm:text-3xl font-extrabold">เริ่มใช้งานง่าย ๆ ใน 4 ขั้นตอน</h2>
+                <p className="mt-1 text-charcoal/70">อธิบายแบบสั้น กระชับ เหมาะสำหรับผู้ใช้ใหม่ทุกวัย</p>
+              </div>
+
+              <ol className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Step 1 */}
+                <li className="rounded-2xl border bg-white p-4 flex gap-3">
+                  <div className="flex-shrink-0 h-10 w-10 rounded-full bg-mint text-white grid place-items-center text-lg font-bold">1</div>
+                  <div>
+                    <div className="font-semibold">สมัครและเข้าสู่ระบบ</div>
+                    <p className="text-sm text-charcoal/70 mt-1">กรอกเบอร์โทรและยืนยันรหัส OTP จากนั้นเติมข้อมูลพื้นฐานให้เรียบร้อย</p>
+                  </div>
+                </li>
+
+                {/* Step 2 */}
+                <li className="rounded-2xl border bg-white p-4 flex gap-3">
+                  <div className="flex-shrink-0 h-10 w-10 rounded-full bg-mint text-white grid place-items-center text-lg font-bold">2</div>
+                  <div>
+                    <div className="font-semibold">โพสต์แปลง / เสนอราคา</div>
+                    <p className="text-sm text-charcoal/70 mt-1">เกษตรกรโพสต์ข้อมูลแปลงและงานที่ต้องการ ผู้รับซื้อเข้ามาเสนอราคาได้ทันที</p>
+                  </div>
+                </li>
+
+                {/* Step 3 */}
+                <li className="rounded-2xl border bg-white p-4 flex gap-3">
+                  <div className="flex-shrink-0 h-10 w-10 rounded-full bg-mint text-white grid place-items-center text-lg font-bold">3</div>
+                  <div>
+                    <div className="font-semibold">ยืนยันตัวตนและตกลงงาน</div>
+                    <p className="text-sm text-charcoal/70 mt-1">อัปโหลดข้อมูลยืนยันตัวตนเพื่อความปลอดภัย แล้วกดยืนยันข้อเสนอที่ตกลงกัน</p>
+                  </div>
+                </li>
+
+                {/* Step 4 */}
+                <li className="rounded-2xl border bg-white p-4 flex gap-3">
+                  <div className="flex-shrink-0 h-10 w-10 rounded-full bg-mint text-white grid place-items-center text-lg font-bold">4</div>
+                  <div>
+                    <div className="font-semibold">เริ่มงาน เสร็จงาน รับรายได้/เครดิต</div>
+                    <p className="text-sm text-charcoal/70 mt-1">ทำงานตามที่นัดหมาย เสร็จงานแล้วระบบจะบันทึกรายได้ และคาร์บอนเครดิต (ถ้ามี)</p>
+                  </div>
+                </li>
+              </ol>
+
+              {/* CTA row */}
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  onClick={()=> nav('/register')}
+                  className="px-4 py-2 rounded-xl bg-mint text-white hover:opacity-95"
+                >สมัครใช้งานตอนนี้</button>
+              </div>
+              </Card>
+            </section>
+
+            {/* Carbon knowledge & news section */}
+            <section id="learn-carbon" className="w-full max-w-6xl mx-auto mt-8 mb-28 px-2 sm:px-0 text-left">
+              <Card className="p-6">
+              <div className="mb-6">
+                <h2 className="text-2xl sm:text-3xl font-extrabold">ทำความรู้จักคาร์บอนเครดิต</h2>
+                <p className="mt-1 text-charcoal/70">ข่าวสาร บทความ และสรุปความรู้สำหรับผู้เริ่มต้นและผู้สนใจ</p>
+              </div>
+
+              {/* feature bullets */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                <div className="rounded-2xl border bg-white/80 p-4">
+                  <div className="text-mint font-semibold mb-1">เข้าใจง่าย</div>
+                  <div className="text-sm text-charcoal/70">อธิบายด้วยภาษาง่าย ๆ พร้อมตัวอย่างจริงในแพลตฟอร์ม Kaset-Go</div>
+                </div>
+                <div className="rounded-2xl border bg-white/80 p-4">
+                  <div className="text-mint font-semibold mb-1">อัปเดตสม่ำเสมอ</div>
+                  <div className="text-sm text-charcoal/70">ติดตามแนวโน้มตลาด ข่าว และกติกาที่เกี่ยวข้อง</div>
+                </div>
+                <div className="rounded-2xl border bg-white/80 p-4">
+                  <div className="text-mint font-semibold mb-1">ต่อยอดได้จริง</div>
+                  <div className="text-sm text-charcoal/70">เชื่อมโยงไปยังตลาดกลางชีวมวล และคู่มือปฏิบัติ</div>
+                </div>
+              </div>
+
+              {/* articles grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                {articles.map(a => (
+                  <article key={a.id} className="group overflow-hidden rounded-2xl bg-white/90 backdrop-blur-sm ring-1 ring-black/5 hover:ring-black/10 shadow-sm hover:shadow-md transition-all duration-300 will-change-transform hover:-translate-y-0.5">
+                    <div className="relative h-44">
+                      <img src={a.cover} alt="" className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/10 to-transparent opacity-30 group-hover:opacity-80 transition-opacity duration-300" />
+                    </div>
+                    <div className="p-4">
+                      <div className="text-[11px] uppercase tracking-wide text-mint/80">คาร์บอนเครดิต</div>
+                      <h3 className="mt-1 text-base md:text-lg font-semibold leading-snug tracking-tight">{a.title}</h3>
+                      <p className="mt-1 text-sm text-charcoal/75 line-clamp-2">{a.excerpt}</p>
+                      <div className="mt-3 flex items-center justify-between text-sm">
+                        <a href={a.link} className="text-avocado hover:opacity-80 transition-opacity">อ่านต่อ</a>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              </Card>
+            </section>
+          {/* Bottom gradient fade */}
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-[#F7DDAD] to-transparent" />
         </motion.section>
     );
 }

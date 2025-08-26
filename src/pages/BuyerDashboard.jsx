@@ -264,6 +264,17 @@ export default function BuyerDashboard(){
         return [...m.entries()].map(([type,value])=>({type,value}));
     },[db.fields]);
     const COLORS = ["#54BE8C","#3EA676","#2F8F64","#7AD4B0","#97E0C3","#1F6F4D"];
+    // Revenue aggregation for pie chart
+    const revenueAgg = useMemo(() => {
+      // Aggregate revenue by crop type from completed jobs
+      const m = new Map();
+      db.jobs.filter(j=>j.buyerId===user.id && j.status==="COMPLETED").forEach(j=>{
+        const f = db.fields.find(ff=>ff.id===j.fieldId);
+        if (!f) return;
+        m.set(f.crop, (m.get(f.crop)||0)+(j.price||0));
+      });
+      return [...m.entries()].map(([type,value])=>({type,value}));
+    }, [db.jobs, db.fields, user.id]);
 
     const fieldStatusTh = (s) => {
       const map = {
@@ -348,15 +359,45 @@ export default function BuyerDashboard(){
                     {/* Pie chart */}
                     <Card className="md:col-span-2 md:row-span-3 bg-charcoal text-white">
                         <div className="font-semibold mb-2">สัดส่วนประเภทชีวมวล</div>
-                        <div className="h-64">
+                        <div className="space-y-6">
+                          <div className="h-64">
                             <ResponsiveContainer>
-                                <PieChart>
-                                    <Pie dataKey="value" data={agg} nameKey="type" outerRadius={90} label>
-                                        {agg.map((_,i)=>(<Cell key={i} fill={COLORS[i%COLORS.length]} />))}
+                              <PieChart>
+                                <Pie dataKey="value" data={agg} nameKey="type" outerRadius={90} label>
+                                  {agg.map((_,i)=>(<Cell key={i} fill={COLORS[i%COLORS.length]} />))}
+                                </Pie>
+                                <Tooltip />
+                              </PieChart>
+                            </ResponsiveContainer>
+                          </div>
+                          <div>
+                            <div className="font-semibold mb-2">สัดส่วนรายได้ที่ได้</div>
+                            {revenueAgg.length > 0 ? (
+                              <div className="h-64">
+                                <ResponsiveContainer>
+                                  <PieChart>
+                                    <Pie dataKey="value" data={revenueAgg} nameKey="type" outerRadius={90} label>
+                                      {revenueAgg.map((_,i)=>(<Cell key={i} fill={COLORS[i%COLORS.length]} />))}
                                     </Pie>
                                     <Tooltip />
-                                </PieChart>
-                            </ResponsiveContainer>
+                                  </PieChart>
+                                </ResponsiveContainer>
+                              </div>
+                            ) : (
+                              <div className="p-4 rounded-xl border border-dashed text-sm text-charcoal/70 bg-white/10">
+                                ยังไม่มีรายได้จากงานที่เสร็จสิ้น
+                                <div className="mt-2">
+                                  <button
+                                    type="button"
+                                    className="btn-primary px-3 py-1.5 text-sm"
+                                    onClick={()=> document.getElementById('marketplace')?.scrollIntoView({behavior:'smooth'})}
+                                  >
+                                    เสนอราคาให้เกษตรกร
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
                     </Card>
 

@@ -4,12 +4,23 @@ import { useApp } from "../context/AppContext.jsx";
 import NotificationsPopover from "./NotificationsPopover.jsx";
 import ChatSidebar from "./ChatSidebar.jsx";
 import logoHero from "../assets/1000050318.webp";
+import { useEffect, useState } from "react";
 
 export default function Shell({ children }){
     const { user, logout, unreadCount, ui, openChat, openNotif, closeNotif } = useApp();
     const { pathname } = useLocation();
     const nav = useNavigate();
     const isLanding = pathname === "/";
+
+    const [scrolled, setScrolled] = useState(false);
+
+    useEffect(() => {
+        function onScroll() {
+            setScrolled(window.scrollY > 0);
+        }
+        window.addEventListener("scroll", onScroll);
+        return () => window.removeEventListener("scroll", onScroll);
+    }, []);
 
     const unread = user ? unreadCount(user.id) : 0;
 
@@ -20,8 +31,8 @@ export default function Shell({ children }){
 
     return (
         <div className="w-full min-h-screen bg-white">
-            <header className={`${isLanding ? "absolute" : "sticky"} top-0 z-50 w-full`}>
-                <div className={`${isLanding ? "bg-transparent" : "bg-white/90 backdrop-blur"} text-charcoal`}>
+            <header className={`sticky top-0 z-50 w-full bg-[#F7DDAD] transition-shadow ${scrolled ? "shadow-md" : ""}`}>
+                <div className="text-charcoal">
                     <div className="w-full flex items-center justify-between px-6 sm:px-8 lg:px-12 py-3">
                         <button onClick={goHome} className="flex items-center gap-2">
                             <img src={logoHero} alt="Kaset-Go Logo" className="h-10 w-auto" />

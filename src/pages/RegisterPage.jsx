@@ -1,5 +1,5 @@
 import Card from "../components/Card.jsx";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext.jsx";
 import { motion } from "framer-motion";
@@ -13,6 +13,31 @@ export default function RegisterPage(){
     const [serverOtp, setServerOtp] = useState("");
     const [err,setErr] = useState("");
     const [cooldown, setCooldown] = useState(0);
+    // Terms modal state
+    const [showTerms, setShowTerms] = useState(false);
+    const [canCheckTerms, setCanCheckTerms] = useState(false);
+    const [acceptedTerms, setAcceptedTerms] = useState(false);
+    const [phoneErr, setPhoneErr] = useState("");
+    const PHONE_RE = /^0\d{9}$/; // Thai mobile: 10 digits starting with 0
+    const [dobErr, setDobErr] = useState("");
+    const DOB_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/; // DD/MM/YYYY (พ.ศ.)
+    useEffect(()=>{
+        const v = (form.dob || "").trim();
+        if (!v) { setDobErr("กรอกวัน/เดือน/ปีเกิด รูปแบบ DD/MM/YYYY (พ.ศ.)"); return; }
+        const m = v.match(DOB_RE);
+        if (!m) { setDobErr("รูปแบบไม่ถูกต้อง เช่น 12/08/2548"); return; }
+        let [_, dd, mm, yyyy] = m;
+        const d = parseInt(dd,10), mth = parseInt(mm,10), yBE = parseInt(yyyy,10);
+        if (mth < 1 || mth > 12) { setDobErr("เดือนไม่ถูกต้อง (01-12)"); return; }
+        // แปลง พ.ศ. -> ค.ศ. สำหรับตรวจวันจริง
+        const yCE = yBE - 543;
+        // ช่วงปีสมเหตุสมผล (พ.ศ. 2400-2600)
+        if (yBE < 2400 || yBE > 2600) { setDobErr("ปีไม่สมเหตุสมผล (พ.ศ. 2400-2600)"); return; }
+        const lastDay = new Date(yCE, mth, 0).getDate();
+        if (d < 1 || d > lastDay) { setDobErr(`วันไม่ถูกต้อง (1-${lastDay})`); return; }
+        setDobErr("");
+    }, [form.dob]);
+    const termsBoxRef = useRef(null);
 
     useEffect(()=>{
         if (cooldown<=0) return;
@@ -20,8 +45,30 @@ export default function RegisterPage(){
         return ()=> clearInterval(t);
     },[cooldown]);
 
-    function onSendOtp(e){
-        e.preventDefault(); setErr("");
+    useEffect(()=>{
+        if (!showTerms) return;
+        const el = termsBoxRef.current;
+        if (!el) return;
+        function onScroll(){
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+            if (atBottom) setCanCheckTerms(true);
+        }
+        el.addEventListener('scroll', onScroll);
+        return ()=> el.removeEventListener('scroll', onScroll);
+    },[showTerms]);
+
+    useEffect(()=>{
+        if (!form.phone) {
+            setPhoneErr("กรอกเบอร์โทร 10 หลัก");
+        } else if (!PHONE_RE.test(form.phone)) {
+            setPhoneErr("รูปแบบไม่ถูกต้อง: ต้องขึ้นต้นด้วย 0 และมี 10 หลัก เช่น 0812345678");
+        } else {
+            setPhoneErr("");
+        }
+    }, [form.phone]);
+
+    function doSendOtp(){
+        setErr("");
         try{
             const code = sendOTP(form.phone);
             setServerOtp(code);
@@ -29,6 +76,26 @@ export default function RegisterPage(){
             setCooldown(60);
             alert(`OTP (ทดสอบ): ${code}`);
         }catch(ex){ setErr(ex.message); }
+    }
+
+    function onSendOtp(e){
+        e.preventDefault();
+        setErr("");
+        if (phoneErr) {
+            setErr(phoneErr);
+            return;
+        }
+        if (dobErr) {
+            setErr(dobErr);
+            return;
+        }
+        setShowTerms(true);
+        setAcceptedTerms(false);
+        setCanCheckTerms(false);
+        // ensure scroll resets
+        setTimeout(() => {
+            if (termsBoxRef.current) termsBoxRef.current.scrollTop = 0;
+        }, 0);
     }
     async function onVerify(e){
         e.preventDefault(); setErr("");
@@ -84,18 +151,37 @@ export default function RegisterPage(){
                         <input
                           type="text"
                           inputMode="numeric"
-                          className="w-full px-3 py-2 rounded-xl border"
+                          className={`w-full px-3 py-2 rounded-xl border ${dobErr ? 'border-tangerine-red' : ''}`}
                           value={form.dob}
                           onChange={e=>setForm({...form, dob:e.target.value})}
                           placeholder="เช่น 12/08/2548 (วัน/เดือน/ปี)"
                           aria-describedby="dobHelp"
+                          aria-invalid={!!dobErr}
+                          required
                         />
-                        <p id="dobHelp" className="text-xs muted mt-1">กรอกเป็นรูปแบบ DD/MM/YYYY (พ.ศ.)</p>
+                        <p id="dobHelp" className={`text-xs mt-1 ${dobErr ? 'text-tangerine-red' : 'muted'}`}>{dobErr || 'กรอกเป็นรูปแบบ DD/MM/YYYY (พ.ศ.)'}</p>
                       </div>
 
                       <div>
                         <label className="block text-sm heading mb-1">เบอร์โทรศัพท์</label>
-                        <input className="w-full px-3 py-2 rounded-xl border" value={form.phone} onChange={e=>setForm({...form, phone:e.target.value})} required />
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          maxLength={10}
+                          className={`w-full px-3 py-2 rounded-xl border ${phoneErr ? 'border-tangerine-red' : ''}`}
+                          value={form.phone}
+                          onChange={e=>{
+                            const v = (e.target.value || '').replace(/\D/g, '').slice(0,10);
+                            setForm({...form, phone: v});
+                          }}
+                          placeholder="เช่น 0812345678"
+                          aria-invalid={!!phoneErr}
+                          aria-describedby="phoneHelp"
+                          required
+                        />
+                        <p id="phoneHelp" className={`text-xs mt-1 ${phoneErr ? 'text-tangerine-red' : 'muted'}`}>
+                          {phoneErr || 'กรอกหมายเลขโทรศัพท์ 10 หลัก เช่น 0812345678'}
+                        </p>
                       </div>
 
                       <div>
@@ -104,7 +190,7 @@ export default function RegisterPage(){
                       </div>
 
                       {err && <p className="text-sm text-tangerine-red">{err}</p>}
-                      <button className="w-full btn-primary">รับรหัส OTP</button>
+                      <button disabled={!!phoneErr || !!dobErr} className={`w-full btn-primary ${(phoneErr || dobErr) ? 'opacity-50 cursor-not-allowed' : ''}`}>รับรหัส OTP</button>
                       <p className="text-xs muted text-center">มีบัญชีแล้ว? <Link to="/login" className="underline text-mint">เข้าสู่ระบบ</Link></p>
                     </form>
                 )}
@@ -132,6 +218,118 @@ export default function RegisterPage(){
                     </form>
                 )}
             </Card>
+            {showTerms && (
+                <div className={`fixed inset-0 z-50 flex items-center justify-center`}>
+                    {/* Backdrop */}
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.2, ease: "easeOut" }}
+                      className="absolute inset-0 bg-black/40"
+                      onClick={()=>setShowTerms(false)}
+                    />
+                    {/* Panel */}
+                    <motion.div
+                      initial={{ opacity: 0, y: 24 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 12 }}
+                      transition={{ duration: 0.24, ease: "easeOut" }}
+                      className={`relative z-10 w-[90vw] max-w-lg rounded-2xl bg-white shadow-xl border border-black/10 p-4`}
+                    >
+                        <div className="heading text-lg mb-2">นโยบายความเป็นส่วนตัว (Privacy Policy) & ข้อตกลงการใช้งาน (Terms of Service)</div>
+                        <div ref={termsBoxRef} className="h-56 overflow-y-auto rounded-xl border p-3 text-sm leading-relaxed space-y-3">
+                          <div>
+                            <div className="font-semibold">นโยบายความเป็นส่วนตัว (Privacy Policy)</div>
+                            <div className="mt-1">
+                              <div className="font-medium">1. ข้อมูลที่เก็บรวบรวม</div>
+                              <ul className="list-disc pl-5 space-y-1 mt-1">
+                                <li><span className="font-medium">ข้อมูลบัญชีผู้ใช้:</span> ชื่อ, อีเมล, เบอร์โทรศัพท์</li>
+                                <li><span className="font-medium">ข้อมูลการใช้งาน:</span> ประวัติการเข้าชมเว็บไซต์, คุกกี้, IP Address, ประเภทอุปกรณ์</li>
+                                <li><span className="font-medium">ข้อมูลธุรกรรม:</span> รายละเอียดการซื้อขาย, มูลค่าสินค้า</li>
+                                <li><span className="font-medium">ข้อมูลการติดต่อ:</span> ข้อซักถาม, ข้อเสนอแนะ, การสื่อสารกับทีมงาน Kaset Go</li>
+                              </ul>
+                            </div>
+
+                            <div className="mt-2">
+                              <div className="font-medium">2. วัตถุประสงค์ในการใช้ข้อมูล</div>
+                              <ul className="list-disc pl-5 space-y-1 mt-1">
+                                <li>เพื่อสร้างและดูแลบัญชีผู้ใช้</li>
+                                <li>เพื่อเชื่อมโยงเกษตรกร ผู้ซื้อ และผู้ขนส่ง</li>
+                                <li>เพื่อพัฒนาการให้บริการ ฟีเจอร์ และเนื้อหาภายในแพลตฟอร์ม</li>
+                                <li>เพื่อวิเคราะห์แนวโน้มตลาดและพฤติกรรมผู้ใช้</li>
+                                <li>เพื่อส่งข้อมูล ข่าวสาร โปรโมชั่น และกิจกรรมที่เกี่ยวข้องกับ Kaset Go โดยผู้ใช้สามารถเลือกยกเลิกการรับได้</li>
+                              </ul>
+                            </div>
+
+                            <div className="mt-2">
+                              <div className="font-medium">3. การแบ่งปันข้อมูล</div>
+                              <div className="mt-1">ข้อมูลอาจถูกเปิดเผยต่อบุคคลภายนอกตามความจำเป็น ได้แก่</div>
+                              <ul className="list-disc pl-5 space-y-1 mt-1">
+                                <li>ผู้ให้บริการด้านโลจิสติกส์เพื่อการจัดส่งสินค้า</li>
+                                <li>ผู้ให้บริการด้านการชำระเงินและระบบสนับสนุน</li>
+                                <li>หน่วยงานที่มีอำนาจตามที่กฎหมายกำหนด</li>
+                              </ul>
+                            </div>
+
+                            <div className="mt-2">
+                              <div className="font-medium">4. สิทธิของผู้ใช้</div>
+                              <div className="mt-1">ผู้ใช้มีสิทธิในการกระทำดังต่อไปนี้</div>
+                              <ul className="list-disc pl-5 space-y-1 mt-1">
+                                <li>ขอเข้าถึงและแก้ไขข้อมูลส่วนบุคคลของตนเอง</li>
+                                <li>ขอให้ลบหรือระงับการใช้ข้อมูลส่วนบุคคล</li>
+                                <li>ปฏิเสธการใช้คุกกี้ที่ไม่จำเป็น</li>
+                                <li>ถอนความยินยอมที่เคยให้ไว้ในการรับข้อมูลทางการตลาด</li>
+                              </ul>
+                            </div>
+
+                            <div className="mt-2">
+                              <div className="font-medium">5. การรักษาความปลอดภัยของข้อมูล</div>
+                              <div className="mt-1">Kaset Go ใช้มาตรการทางเทคนิคและการจัดการเพื่อปกป้องข้อมูลของผู้ใช้ และไม่ขายข้อมูลส่วนบุคคลให้กับบุคคลที่สาม</div>
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t">
+                            <div className="font-semibold">ข้อตกลงการใช้งาน (Terms of Service)</div>
+                            <ul className="list-disc pl-5 space-y-1 mt-1">
+                              <li>ผู้ใช้ต้องลงทะเบียนด้วยข้อมูลที่ถูกต้องและเป็นความจริง</li>
+                              <li>การซื้อขายที่ดำเนินการผ่านแพลตฟอร์ม Kaset Go อาจอยู่ภายใต้ค่าธรรมเนียมที่บริษัทกำหนด</li>
+                              <li>ห้ามนำแพลตฟอร์มไปใช้เพื่อการซื้อขายสินค้าที่ผิดกฎหมายหรือขัดต่อศีลธรรมอันดี</li>
+                              <li>Kaset Go ขอสงวนสิทธิ์ในการเปลี่ยนแปลงเงื่อนไข นโยบาย หรือค่าธรรมเนียม โดยจะแจ้งให้ผู้ใช้ทราบล่วงหน้า</li>
+                              <li>การใช้งาน Kaset Go ถือว่าผู้ใช้ยอมรับข้อตกลงและนโยบายทั้งหมดนี้</li>
+                            </ul>
+                            <p className="mt-2">ผู้ใช้จะต้องติ๊กเครื่องหมายยอมรับด้านล่างเพื่อดำเนินการสมัครต่อ</p>
+                          </div>
+                        </div>
+                        <div className="mt-3 flex items-start gap-2">
+                            <input
+                                id="acceptTerms"
+                                type="checkbox"
+                                className="mt-1"
+                                disabled={!canCheckTerms}
+                                checked={acceptedTerms}
+                                onChange={e=>setAcceptedTerms(e.target.checked)}
+                            />
+                            <label htmlFor="acceptTerms" className={`text-sm ${canCheckTerms? '':'text-black/40'}`}>
+                                ติ๊กถูก: ฉันยอมรับและเริ่มใช้งาน
+                            </label>
+                        </div>
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={()=> setShowTerms(false)}
+                            >ยกเลิก</button>
+                            <button
+                                type="button"
+                                className={`btn-primary ${acceptedTerms? '':'opacity-50 cursor-not-allowed'}`}
+                                disabled={!acceptedTerms}
+                                onClick={()=>{ setShowTerms(false); doSendOtp(); }}
+                            >ยอมรับและรับรหัส OTP</button>
+                        </div>
+                    </motion.div>
+                </div>
+            )}
         </motion.section>
     );
 }

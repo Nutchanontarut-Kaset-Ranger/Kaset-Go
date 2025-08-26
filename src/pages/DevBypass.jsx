@@ -5,7 +5,8 @@ export default function DevBypass(){
     const { devLoginAs } = useApp();
     const nav = useNavigate();
     function go(role){
-        const u = devLoginAs(role);
+        // Reuse existing mock account if available to avoid creating duplicates
+        const u = devLoginAs(role, { reuse: true });
         nav(`/${u.role}-dashboard`);
     }
     return (
@@ -15,7 +16,6 @@ export default function DevBypass(){
                 <p className="text-charcoal/70 text-sm mb-4">ข้ามขั้นตอนล็อกอินเพื่อทดสอบหน้าจอ</p>
                 <div className="grid grid-cols-1 gap-2">
                     <button className="btn-primary" onClick={()=>go("farmer")}>ไป Farmer Dashboard</button>
-                    <button className="btn-primary" onClick={()=>go("provider")}>ไป Provider Dashboard</button>
                     <button className="btn-primary" onClick={()=>go("buyer")}>ไป Buyer Dashboard</button>
                 </div>
                 <div className="mt-4 border-t pt-4">

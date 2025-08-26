@@ -528,17 +528,29 @@ export function AppProvider({children}){
     function setCreditPopup(v){ setUi(u=> ({...u, creditPopup:v })); }
 
     /* --------- Developer Bypass --------- */
-    function devLoginAs(role){
-        // Always create a fresh temp user so demo accounts never inherit seed data
+    function devLoginAs(role, opts = {}){
+        const { reuse = false } = opts || {};
+
+        // Try to reuse an existing dev mock user for this role if requested
+        if (reuse) {
+            const existing = db.users.find(u => u.role === role && (u.isDev || u.name === `Dev ${role}`));
+            if (existing) {
+                setUser(existing);
+                return existing;
+            }
+        }
+
+        // Otherwise create a new temporary dev user and tag it for future reuse
         const temp = {
-            id: "u"+Math.random().toString(36).slice(2,8),
+            id: "u" + Math.random().toString(36).slice(2,8),
             role,
             name: `Dev ${role}`,
             phone: "09" + Math.floor(100000000 + Math.random()*900000000),
             avatar: `https://i.pravatar.cc/100?u=dev_${role}_${Date.now()}`,
-            verified: 'unverified'
+            verified: 'unverified',
+            isDev: true,
         };
-        setDb(d=> ({...d, users:[...d.users, temp]}));
+        setDb(d => ({ ...d, users: [ ...d.users, temp ] }));
         setUser(temp);
         return temp;
     }

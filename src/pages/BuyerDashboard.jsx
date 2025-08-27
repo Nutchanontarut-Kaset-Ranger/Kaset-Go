@@ -109,8 +109,33 @@ function StatusBadge({ status }) {
   );
 }
 
-function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
+const DIGITS_ONLY = (v) => (v || "").replace(/\D/g, "");
+
+function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit, verifyStatus, filePolicies, validateUpload, banks }) {
   if (!open) return null;
+
+  const fallbackBanks = ["กรุงไทย","กรุงเทพ","กสิกรไทย","ไทยพาณิชย์","ทหารไทยธนชาต","กรุงศรีอยุธยา","ออมสิน","ธ.ก.ส."];
+  const bankList = (typeof banks === "function" ? banks() : banks) || fallbackBanks;
+
+  const acceptOf = (key) => {
+    const p = filePolicies?.[key];
+    if (!p || !Array.isArray(p.ext)) return ".jpg,.jpeg,.png,.pdf";
+    return p.ext.map(e => "." + e).join(",");
+  };
+
+  const handleFile = (e, key) => {
+    const file = e.target.files?.[0] || null;
+    if (!file) { setForm(f => ({ ...f, [key + "File"]: null })); return; }
+    if (typeof validateUpload === "function") {
+      const res = validateUpload(file, key === "idCard" ? "idCard" : key === "selfie" ? "selfie" : "landDoc");
+      if (!res.ok) {
+        alert(res.reason || "ไฟล์ไม่ผ่านเงื่อนไข");
+        e.target.value = "";
+        return;
+      }
+    }
+    setForm(f => ({ ...f, [key + "File"]: file }));
+  };
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center">
@@ -123,27 +148,35 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
               <label className="muted">เลขบัตรประชาชน</label>
               <input
                 className="mt-1 w-full px-3 py-2 rounded-xl border"
-                placeholder="xxxxxxxxxxxxx"
-                value={form.idNumber || ''}
-                onChange={(e)=>setForm(f=>({ ...f, idNumber: e.target.value }))}
+                placeholder="13 หลัก"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={13}
+                value={form.idNumber || ""}
+                onChange={(e)=> setForm(f=>({ ...f, idNumber: DIGITS_ONLY(e.target.value).slice(0,13) }))}
               />
             </div>
             <div>
               <label className="muted">ธนาคาร</label>
-              <input
+              <select
                 className="mt-1 w-full px-3 py-2 rounded-xl border"
-                placeholder="เช่น กรุงไทย"
-                value={form.bankName || ''}
-                onChange={(e)=>setForm(f=>({ ...f, bankName: e.target.value }))}
-              />
+                value={form.bankName || ""}
+                onChange={(e)=> setForm(f=>({ ...f, bankName: e.target.value }))}
+              >
+                <option value="">เลือกธนาคาร</option>
+                {bankList.map(b => <option key={b} value={b}>{b}</option>)}
+              </select>
             </div>
             <div>
               <label className="muted">เลขที่บัญชี</label>
               <input
                 className="mt-1 w-full px-3 py-2 rounded-xl border"
-                placeholder="xxxxxxxxxx"
-                value={form.bankNumber || ''}
-                onChange={(e)=>setForm(f=>({ ...f, bankNumber: e.target.value }))}
+                placeholder="เช่น 10-12 หลัก"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={12}
+                value={form.bankNumber || ""}
+                onChange={(e)=> setForm(f=>({ ...f, bankNumber: DIGITS_ONLY(e.target.value).slice(0,12) }))}
               />
             </div>
             <div className="col-span-2">
@@ -151,8 +184,8 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
               <input
                 className="mt-1 w-full px-3 py-2 rounded-xl border"
                 placeholder="กรอกที่อยู่ของคุณ"
-                value={form.address || ''}
-                onChange={(e)=>setForm(f=>({ ...f, address: e.target.value }))}
+                value={form.address || ""}
+                onChange={(e)=> setForm(f=>({ ...f, address: e.target.value }))}
               />
             </div>
             <div>
@@ -160,7 +193,8 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
               <input
                 type="file"
                 className="mt-1 block w-full text-xs"
-                onChange={(e)=>setForm(f=>({ ...f, idCardFile: e.target.files?.[0] || null }))}
+                accept={acceptOf("idCard")}
+                onChange={(e)=> handleFile(e, "idCard")}
               />
             </div>
             <div>
@@ -168,7 +202,8 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
               <input
                 type="file"
                 className="mt-1 block w-full text-xs"
-                onChange={(e)=>setForm(f=>({ ...f, selfieFile: e.target.files?.[0] || null }))}
+                accept={acceptOf("selfie")}
+                onChange={(e)=> handleFile(e, "selfie")}
               />
             </div>
             <div className="col-span-2">
@@ -176,7 +211,8 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
               <input
                 type="file"
                 className="mt-1 block w-full text-xs"
-                onChange={(e)=>setForm(f=>({ ...f, landDocFile: e.target.files?.[0] || null }))}
+                accept={acceptOf("landDoc")}
+                onChange={(e)=> handleFile(e, "landDoc")}
               />
             </div>
           </div>
@@ -185,14 +221,13 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
             <button
               className="btn-primary"
               onClick={()=>{
-                // Minimal validation like farmer
                 if (!form.idNumber || !form.bankName || !form.bankNumber || !form.address || !form.idCardFile || !form.selfieFile) {
-                  alert('กรุณากรอกและอัปโหลดเอกสารให้ครบ');
+                  alert("กรุณากรอกและอัปโหลดเอกสารให้ครบ");
                   return;
                 }
-                onSubmit(form);
+                onSubmit(form, verifyStatus);
               }}
-            >ส่งตรวจสอบ</button>
+            >{verifyStatus === "unverified" ? "ส่งตรวจสอบ" : "บันทึกการอัปเดต"}</button>
           </div>
         </Card>
       </div>
@@ -202,8 +237,10 @@ function BuyerVerifyModal({ open, onClose, form, setForm, onSubmit }) {
 
 export default function BuyerDashboard(){
     const { user, db, listMarketFields, myOfferOn, createOrUpdateOffer, cancelOffer, setProfileModal, buyerProposePickup, buyerCompleteJob, rateFarmer, JOB_STATUS, findOrCreateChat, openChat, setRatingModal,
-      submitBuyerVerification, setToast,
-      submitVerification,
+      setToast,
+      submitVerification, updateVerification,
+      filePolicies, validateUpload,
+      banks
     } = useApp();
 
     // ---------- FILTER BAR STATE ----------
@@ -258,23 +295,41 @@ export default function BuyerDashboard(){
       return out; // e.g. farmerRatings[farmerId] -> {avg, count}
     }, [db.jobs]);
 
-    const agg = useMemo(()=>{
-        const m = new Map();
-        db.fields.forEach(f=> m.set(f.crop, (m.get(f.crop)||0)+(f.biomass||0)) );
-        return [...m.entries()].map(([type,value])=>({type,value}));
-    },[db.fields]);
+    // Color palette
     const COLORS = ["#54BE8C","#3EA676","#2F8F64","#7AD4B0","#97E0C3","#1F6F4D"];
-    // Revenue aggregation for pie chart
+
+    // Revenue filter state and helpers
+    const [revRange, setRevRange] = useState("monthly"); // 'daily' | 'monthly' | 'yearly'
+
+    const isSamePeriod = (ts, granularity) => {
+      const d = new Date(ts);
+      const now = new Date();
+      if (granularity === "daily") {
+        return d.getFullYear() === now.getFullYear() &&
+               d.getMonth() === now.getMonth() &&
+               d.getDate() === now.getDate();
+      }
+      if (granularity === "monthly") {
+        return d.getFullYear() === now.getFullYear() &&
+               d.getMonth() === now.getMonth();
+      }
+      // yearly
+      return d.getFullYear() === now.getFullYear();
+    };
+
+    // Aggregate completed-job revenue by crop within the selected period
     const revenueAgg = useMemo(() => {
-      // Aggregate revenue by crop type from completed jobs
       const m = new Map();
-      db.jobs.filter(j=>j.buyerId===user.id && j.status==="COMPLETED").forEach(j=>{
-        const f = db.fields.find(ff=>ff.id===j.fieldId);
-        if (!f) return;
-        m.set(f.crop, (m.get(f.crop)||0)+(j.price||0));
-      });
-      return [...m.entries()].map(([type,value])=>({type,value}));
-    }, [db.jobs, db.fields, user.id]);
+      (db.jobs || [])
+        .filter(j => j.buyerId === user.id && j.status === "COMPLETED" && isSamePeriod(j.updatedAt || j.createdAt || Date.now(), revRange))
+        .forEach(j => {
+          const f = db.fields.find(ff => ff.id === j.fieldId);
+          if (!f) return;
+          const key = f.crop || "ไม่ระบุ";
+          m.set(key, (m.get(key) || 0) + (j.price || 0));
+        });
+      return [...m.entries()].map(([type, value]) => ({ type, value }));
+    }, [db.jobs, db.fields, user.id, revRange]);
 
     const fieldStatusTh = (s) => {
       const map = {
@@ -357,35 +412,34 @@ export default function BuyerDashboard(){
                     </Card>
 
                     {/* Pie chart */}
-                    <Card className="md:col-span-2 md:row-span-3 bg-charcoal text-white">
-                        <div className="font-semibold mb-2">สัดส่วนประเภทชีวมวล</div>
+                    <Card className="md:col-span-2 md:row-span-3 bg-charcoal text-charcoal">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <div className="font-semibold" >สัดส่วนรายได้ของผู้รับซื้อ (ตามประเภทชีวมวล)</div>
+                          <select
+                            className="px-2 py-1 rounded-lg border text-charcoal"
+                            value={revRange}
+                            onChange={(e)=> setRevRange(e.target.value)}
+                            aria-label="ช่วงเวลา"
+                          >
+                            <option value="daily">รายวัน (วันนี้)</option>
+                            <option value="monthly">รายเดือน (เดือนนี้)</option>
+                            <option value="yearly">รายปี (ปีนี้)</option>
+                          </select>
+                        </div>
                         <div className="space-y-6">
                           <div className="h-64">
-                            <ResponsiveContainer>
-                              <PieChart>
-                                <Pie dataKey="value" data={agg} nameKey="type" outerRadius={90} label>
-                                  {agg.map((_,i)=>(<Cell key={i} fill={COLORS[i%COLORS.length]} />))}
-                                </Pie>
-                                <Tooltip />
-                              </PieChart>
-                            </ResponsiveContainer>
-                          </div>
-                          <div>
-                            <div className="font-semibold mb-2">สัดส่วนรายได้ที่ได้</div>
                             {revenueAgg.length > 0 ? (
-                              <div className="h-64">
-                                <ResponsiveContainer>
-                                  <PieChart>
-                                    <Pie dataKey="value" data={revenueAgg} nameKey="type" outerRadius={90} label>
-                                      {revenueAgg.map((_,i)=>(<Cell key={i} fill={COLORS[i%COLORS.length]} />))}
-                                    </Pie>
-                                    <Tooltip />
-                                  </PieChart>
-                                </ResponsiveContainer>
-                              </div>
+                              <ResponsiveContainer>
+                                <PieChart>
+                                  <Pie dataKey="value" data={revenueAgg} nameKey="type" outerRadius={90} label>
+                                    {revenueAgg.map((_, i) => (<Cell key={i} fill={COLORS[i % COLORS.length]} />))}
+                                  </Pie>
+                                  <Tooltip />
+                                </PieChart>
+                              </ResponsiveContainer>
                             ) : (
-                              <div className="p-4 rounded-xl border border-dashed text-sm text-charcoal/70 bg-white/10">
-                                ยังไม่มีรายได้จากงานที่เสร็จสิ้น
+                              <div className="p-4 rounded-xl border border-dashed text-sm text-charcoal/90 bg-white/10">
+                                ยังไม่มีรายได้ในช่วงเวลาที่เลือก
                                 <div className="mt-2">
                                   <button
                                     type="button"
@@ -547,10 +601,19 @@ export default function BuyerDashboard(){
                   onClose={() => setShowVerifyModal(false)}
                   form={kycForm}
                   setForm={setKycForm}
-                  onSubmit={(payload) => {
-                    submitVerification(payload);
+                  verifyStatus={user?.verified ?? "unverified"}
+                  filePolicies={filePolicies}
+                  validateUpload={validateUpload}
+                  banks={banks}
+                  onSubmit={(payload, status) => {
+                    if (status === "unverified") {
+                      submitVerification(payload);
+                      setToast && setToast("ส่งคำขอยืนยันตัวตนแล้ว");
+                    } else {
+                      typeof updateVerification === "function" ? updateVerification(payload) : submitVerification(payload);
+                      setToast && setToast("บันทึกการอัปเดตแล้ว");
+                    }
                     setShowVerifyModal(false);
-                    setToast && setToast('ส่งคำขอยืนยันตัวตนแล้ว');
                   }}
                 />
             </div>

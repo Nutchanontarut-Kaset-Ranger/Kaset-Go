@@ -9,6 +9,14 @@ const provincesTH = [
     "กรุงเทพมหานคร","กระบี่","กาญจนบุรี","กาฬสินธุ์","กำแพงเพชร","ขอนแก่น","จันทบุรี","ฉะเชิงเทรา","ชลบุรี","ชัยนาท","ชัยภูมิ","ชุมพร","เชียงราย","เชียงใหม่","ตรัง","ตราด","ตาก","นครนายก","นครปฐม","นครพนม","นครราชสีมา","นครศรีธรรมราช","นครสวรรค์","นนทบุรี","นราธิวาส","น่าน","บึงกาฬ","บุรีรัมย์","ปทุมธานี","ประจวบคีรีขันธ์","ปราจีนบุรี","ปัตตานี","พระนครศรีอยุธยา","พะเยา","พังงา","พัทลุง","พิจิตร","พิษณุโลก","เพชรบุรี","เพชรบูรณ์","แพร่","ภูเก็ต","มหาสารคาม","มุกดาหาร","แม่ฮ่องสอน","ยโสธร","ยะลา","ร้อยเอ็ด","ระนอง","ระยอง","ราชบุรี","ลพบุรี","ลำปาง","ลำพูน","เลย","ศรีสะเกษ","สกลนคร","สงขลา","สตูล","สมุทรปราการ","สมุทรสงคราม","สมุทรสาคร","สระแก้ว","สระบุรี","สิงห์บุรี","สุโขทัย","สุพรรณบุรี","สุราษฎร์ธานี","สุรินทร์","หนองคาย","หนองบัวลำภู","อ่างทอง","อุดรธานี","อุตรดิตถ์","อุทัยธานี","อุบลราชธานี"
 ];
 
+// รายชื่อธนาคารไทย (ครบ)
+const BANKS_TH = [
+    "กรุงเทพ", "กสิกรไทย", "ไทยพาณิชย์", "กรุงไทย", "ทหารไทยธนชาต (TTB)", "กรุงศรีอยุธยา",
+    "ออมสิน", "ธ.ก.ส.", "ยูโอบี", "ซีไอเอ็มบี ไทย", "ทิสโก้", "เกียรตินาคินภัทร",
+    "ไทยเครดิต", "แลนด์แอนด์เฮ้าส์", "ไอซีบีซี (ไทย)", "สแตนดาร์ดชาร์เตอร์ด (ไทย)",
+    "เมกะ สากลพาณิชย์", "ซิตี้แบงก์", "ดอยซ์แบงก์"
+];
+
 function loadDB(){
     const exists = localStorage.getItem(DBKEY);
     if (exists) return JSON.parse(exists);
@@ -56,9 +64,10 @@ export function AppProvider({children}){
 
     /* --------- OTP / Auth (แก้บั๊ก Register + Login ให้แน่นขึ้น) --------- */
     function sendOTP(phone){
-        if (!/^\d{9,12}$/.test(phone)) throw new Error("เบอร์โทรศัพท์ไม่ถูกต้อง");
+        const ph = onlyDigits(phone);
+        if (!/^\d{10}$/.test(ph)) throw new Error("เบอร์โทรศัพท์ต้องเป็นตัวเลข 10 หลัก");
         const code = (Math.floor(100000 + Math.random()*900000)).toString();
-        setDb(d => ({...d, otp:{...d.otp, [phone]:code}}));
+        setDb(d => ({...d, otp:{...d.otp, [ph]:code}}));
         return code;
     }
 
@@ -95,7 +104,7 @@ export function AppProvider({children}){
     }
 
     async function login({ phone, otp }){
-        const ph = String(phone || "").trim();
+        const ph = onlyDigits(phone);
         // OTP ต้องอ่านจาก state ปัจจุบันเท่านั้น (ล่าสุดเสมอ)
         const code = db.otp[ph];
         if (!code || code !== otp) throw new Error("OTP ไม่ถูกต้อง");
@@ -177,6 +186,24 @@ export function AppProvider({children}){
 
     function submitVerification(payload){
         if (!user) throw new Error('กรุณาเข้าสู่ระบบ');
+        // ---------- Normalize fields ----------
+        const idNumberRaw = onlyDigits(payload?.idNumber);
+        const bankNameRaw = String(payload?.bankName || "").trim();
+        const bankNumberRaw = onlyDigits(payload?.bankNumber);
+        const addressRaw = sanitizeText(payload?.address);
+
+        // ---------- Validate ----------
+        if (!isValidThaiCitizenId(idNumberRaw)) throw new Error("เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลักและผ่านการตรวจสอบ");
+        if (!isAllowedBank(bankNameRaw)) throw new Error("กรุณาเลือกธนาคารจากรายการที่กำหนด");
+        if (!isValidAccountNumber(bankNumberRaw)) throw new Error("เลขที่บัญชีต้องเป็นตัวเลข 10–12 หลัก");
+
+        // ---------- Validate files ----------
+        const imgPolicy = { allowedExts: ["jpg","jpeg","png","webp","heic","heif"], allowedTypes: ["image/jpeg","image/png","image/webp","image/heic","image/heif"], maxMB: 5 };
+        const landPolicy = { allowedExts: ["jpg","jpeg","png","webp","heic","heif","pdf"], allowedTypes: ["image/jpeg","image/png","image/webp","image/heic","image/heif","application/pdf"], maxMB: 10 };
+        validateFile(payload?.idCardFile, imgPolicy);
+        validateFile(payload?.selfieFile, imgPolicy);
+        validateFile(payload?.landDocFile, landPolicy);
+
         const req = {
             id: 'vr'+Math.random().toString(36).slice(2,8),
             uid: user.id,
@@ -185,13 +212,13 @@ export function AppProvider({children}){
             submittedAt: now(),
             updatedAt: now(),
             fields: {
-                idNumber: payload?.idNumber || '',
-                bankName: payload?.bankName || '',
-                bankNumber: payload?.bankNumber || '',
-                address: payload?.address || '',
-                idCardName: payload?.idCardFile?.name || '',
-                selfieName: payload?.selfieFile?.name || '',
-                landDocName: payload?.landDocFile?.name || '',
+                idNumber: idNumberRaw,
+                bankName: bankNameRaw,
+                bankNumber: bankNumberRaw,
+                address: addressRaw,
+                idCardName: payload?.idCardFile?.name || "",
+                selfieName: payload?.selfieFile?.name || "",
+                landDocName: payload?.landDocFile?.name || "",
             }
         };
         setDb(prev => ({
@@ -206,6 +233,22 @@ export function AppProvider({children}){
 
     function updateVerification(payload){
         if (!user) throw new Error('กรุณาเข้าสู่ระบบ');
+        // ---------- Normalize and validate only when field is provided ----------
+        const idNumberRaw = payload?.idNumber != null ? onlyDigits(payload.idNumber) : null;
+        const bankNameRaw = payload?.bankName != null ? String(payload.bankName).trim() : null;
+        const bankNumberRaw = payload?.bankNumber != null ? onlyDigits(payload.bankNumber) : null;
+        const addressRaw = payload?.address != null ? sanitizeText(payload.address) : null;
+
+        if (idNumberRaw != null && !isValidThaiCitizenId(idNumberRaw)) throw new Error("เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลักและผ่านการตรวจสอบ");
+        if (bankNameRaw != null && !isAllowedBank(bankNameRaw)) throw new Error("กรุณาเลือกธนาคารจากรายการที่กำหนด");
+        if (bankNumberRaw != null && !isValidAccountNumber(bankNumberRaw)) throw new Error("เลขที่บัญชีต้องเป็นตัวเลข 10–12 หลัก");
+
+        const imgPolicy = { allowedExts: ["jpg","jpeg","png","webp","heic","heif"], allowedTypes: ["image/jpeg","image/png","image/webp","image/heic","image/heif"], maxMB: 5 };
+        const landPolicy = { allowedExts: ["jpg","jpeg","png","webp","heic","heif","pdf"], allowedTypes: ["image/jpeg","image/png","image/webp","image/heic","image/heif","application/pdf"], maxMB: 10 };
+        validateFile(payload?.idCardFile, imgPolicy);
+        validateFile(payload?.selfieFile, imgPolicy);
+        validateFile(payload?.landDocFile, landPolicy);
+
         setDb(prev => {
             const requests = [...(prev.verificationRequests||[])];
             const idxFromEnd = requests.slice().reverse().findIndex(r=>r.uid===user.id);
@@ -217,10 +260,10 @@ export function AppProvider({children}){
                 updatedAt: now(),
                 fields: {
                     ...cur.fields,
-                    idNumber:  payload?.idNumber  ?? cur.fields.idNumber,
-                    bankName:  payload?.bankName  ?? cur.fields.bankName,
-                    bankNumber:payload?.bankNumber?? cur.fields.bankNumber,
-                    address:   payload?.address   ?? cur.fields.address,
+                    idNumber:  idNumberRaw  ?? cur.fields.idNumber,
+                    bankName:  bankNameRaw  ?? cur.fields.bankName,
+                    bankNumber:bankNumberRaw?? cur.fields.bankNumber,
+                    address:   addressRaw   ?? cur.fields.address,
                     idCardName: payload?.idCardFile?.name || cur.fields.idCardName,
                     selfieName: payload?.selfieFile?.name || cur.fields.selfieName,
                     landDocName: payload?.landDocFile?.name || cur.fields.landDocName,
@@ -260,16 +303,29 @@ export function AppProvider({children}){
     /* --------- Buyer-specific Verification helper --------- */
     function submitBuyerVerification({ fullName, citizenId, idFront, idBack, address = '', bankName = '', bankNumber = '' } = {}){
         // ปรับข้อมูลจากฟอร์มของ Buyer ให้เข้ากับสัญญาเดิมของ submitVerification
-        // - idNumber  <- citizenId
-        // - idCardFile/selfieFile <- ใช้ไฟล์บัตรหน้า/หลังถ้ามี (เก็บชื่อไฟล์ใน mock DB)
+        // Normalization and validation
+        const idRaw = onlyDigits(citizenId || "");
+        if (!isValidThaiCitizenId(idRaw)) throw new Error("เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลักและผ่านการตรวจสอบ");
+
+        const bankNameRaw = String(bankName || "").trim();
+        if (bankNameRaw && !isAllowedBank(bankNameRaw)) throw new Error("กรุณาเลือกธนาคารจากรายการที่กำหนด");
+
+        const bankNumberRaw = onlyDigits(bankNumber || "");
+        if (bankNumberRaw && !isValidAccountNumber(bankNumberRaw)) throw new Error("เลขที่บัญชีต้องเป็นตัวเลข 10–12 หลัก");
+
+        const addrRaw = sanitizeText(address || "");
+
+        const imgPolicy = { allowedExts: ["jpg","jpeg","png","webp","heic","heif"], allowedTypes: ["image/jpeg","image/png","image/webp","image/heic","image/heif"], maxMB: 5 };
+        validateFile(idFront, imgPolicy);
+        validateFile(idBack, imgPolicy);
+
         const payload = {
-            idNumber: citizenId || '',
-            bankName: bankName || '',
-            bankNumber: bankNumber || '',
-            address: address || '',
+            idNumber: idRaw,
+            bankName: bankNameRaw,
+            bankNumber: bankNumberRaw,
+            address: addrRaw,
             idCardFile: idFront || null,
             selfieFile: idBack || null,
-            // หมายเหตุ: landDocFile ไม่จำเป็นสำหรับ Buyer แต่รองรับในอนาคต
         };
         // อัปเดตชื่อในโปรไฟล์ตามที่ผู้ใช้กรอก (ถ้ามี)
         if (fullName && user) {
@@ -280,6 +336,52 @@ export function AppProvider({children}){
             setUser(u => u ? { ...u, name: fullName } : u);
         }
         return submitVerification(payload);
+    }
+    // ---------- Validation Helpers (KYC) ----------
+    const onlyDigits = (v) => String(v || "").replace(/\D/g, "");
+
+    // 13-digit Thai Citizen ID checksum validation
+    function isValidThaiCitizenId(id) {
+        const s = onlyDigits(id);
+        if (s.length !== 13) return false;
+        let sum = 0;
+        for (let i = 0; i < 12; i++) sum += Number(s[i]) * (13 - i);
+        const check = (11 - (sum % 11)) % 10;
+        return check === Number(s[12]);
+    }
+
+    function isAllowedBank(name) {
+        const n = String(name || "").trim();
+        return !n || BANKS_TH.includes(n);
+    }
+
+    function isValidAccountNumber(n) {
+        const s = onlyDigits(n);
+        // ธนาคารไทยส่วนใหญ่ 10-12 หลัก (อนุโลม 10-12)
+        return s.length === 0 || (s.length >= 10 && s.length <= 12);
+    }
+
+    function sanitizeText(s) {
+        return String(s || "").replace(/[<>]/g, ""); // กัน markup ง่ายๆ
+    }
+
+    function validateFile(file, { allowedExts = [], allowedTypes = [], maxMB = 5 } = {}) {
+        if (!file) return { ok: true, safeName: "" };
+        const name = String(file.name || "");
+        const size = Number(file.size || 0);
+        const type = String(file.type || "");
+
+        const ext = name.toLowerCase().split(".").pop() || "";
+        const okExt = allowedExts.length ? allowedExts.includes(ext) : true;
+        const okType = allowedTypes.length ? allowedTypes.includes(type) : true;
+
+        if (!okExt || !okType) {
+            throw new Error("ชนิดไฟล์ไม่ถูกต้อง");
+        }
+        if (size > maxMB * 1024 * 1024) {
+            throw new Error(`ไฟล์มีขนาดเกิน ${maxMB}MB`);
+        }
+        return { ok: true, safeName: name };
     }
 
     /* --------- Farmer: Fields / Offers / Confirm --------- */
@@ -563,6 +665,7 @@ export function AppProvider({children}){
         pushNotif, unreadCount, markAllRead,
         listChats, findOrCreateChat, sendMessage,
         provinces: ()=>provincesTH,
+        banks: () => BANKS_TH,
 
         // Verification
         getVerificationStatus, submitVerification, updateVerification, setVerificationStatus, submitBuyerVerification, listUsers,

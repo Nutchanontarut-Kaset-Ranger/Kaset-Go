@@ -21,6 +21,16 @@ export default function RegisterPage(){
     const PHONE_RE = /^0\d{9}$/; // Thai mobile: 10 digits starting with 0
     const [dobErr, setDobErr] = useState("");
     const DOB_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/; // DD/MM/YYYY (พ.ศ.)
+    // --- Input format helpers ---
+    const onlyDigits = (s) => (s || "").replace(/\D/g, "");
+    const formatDobInput = (raw) => {
+        // Accept only digits, build DD/MM/YYYY progressively
+        const d = onlyDigits(raw).slice(0, 8); // DDMMYYYY
+        if (!d) return "";
+        if (d.length <= 2) return d;
+        if (d.length <= 4) return `${d.slice(0,2)}/${d.slice(2)}`;
+        return `${d.slice(0,2)}/${d.slice(2,4)}/${d.slice(4)}`; // up to 10 chars total
+    };
     useEffect(()=>{
         const v = (form.dob || "").trim();
         if (!v) { setDobErr("กรอกวัน/เดือน/ปีเกิด รูปแบบ DD/MM/YYYY (พ.ศ.)"); return; }
@@ -151,9 +161,14 @@ export default function RegisterPage(){
                         <input
                           type="text"
                           inputMode="numeric"
+                          maxLength={10}
                           className={`w-full px-3 py-2 rounded-xl border ${dobErr ? 'border-tangerine-red' : ''}`}
                           value={form.dob}
-                          onChange={e=>setForm({...form, dob:e.target.value})}
+                          onChange={e=> setForm({...form, dob: formatDobInput(e.target.value)})}
+                          onKeyDown={(e)=>{
+                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                            if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
+                          }}
                           placeholder="เช่น 12/08/2548 (วัน/เดือน/ปี)"
                           aria-describedby="dobHelp"
                           aria-invalid={!!dobErr}
@@ -166,13 +181,19 @@ export default function RegisterPage(){
                         <label className="block text-sm heading mb-1">เบอร์โทรศัพท์</label>
                         <input
                           type="tel"
-                          inputMode="tel"
+                          inputMode="numeric"
+                          pattern="\d{10}"
+                          title="กรอกหมายเลขโทรศัพท์ 10 หลัก เช่น 0812345678"
                           maxLength={10}
                           className={`w-full px-3 py-2 rounded-xl border ${phoneErr ? 'border-tangerine-red' : ''}`}
                           value={form.phone}
                           onChange={e=>{
                             const v = (e.target.value || '').replace(/\D/g, '').slice(0,10);
                             setForm({...form, phone: v});
+                          }}
+                          onKeyDown={(e)=>{
+                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                            if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
                           }}
                           placeholder="เช่น 0812345678"
                           aria-invalid={!!phoneErr}
@@ -200,8 +221,31 @@ export default function RegisterPage(){
                         <div className="muted text-sm">ส่งรหัส OTP ไปที่ <b className="text-avocado">{form.phone}</b></div>
                         <div>
                             <label className="block text-sm heading mb-1">กรอกรหัส OTP</label>
-                            <input className="w-full px-3 py-2 rounded-xl border" value={otp} onChange={e=>setOtp(e.target.value)} required/>
-                            <p className="text-xs muted mt-1">(ทดสอบ: {serverOtp})</p>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="\d{6}"
+                              title="กรอกรหัส OTP 6 หลัก"
+                              maxLength={6}
+                              className="w-full px-3 py-2 rounded-xl border"
+                              value={otp}
+                              onChange={e => {
+                                const v = (e.target.value || '').replace(/\D/g, '').slice(0, 6);
+                                setOtp(v);
+                              }}
+                              onKeyDown={(e) => {
+                                const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                                if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
+                              }}
+                              onPaste={(e) => {
+                                e.preventDefault();
+                                const text = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0,6);
+                                setOtp(text);
+                              }}
+                              placeholder="เช่น 123456"
+                              required
+                            />
+                            <p className="text-xs muted mt-1">กรอกตัวเลข 6 หลักเท่านั้น (ทดสอบ: {serverOtp})</p>
                         </div>
                         {err && <p className="text-sm text-tangerine-red">{err}</p>}
                         <button className="w-full px-4 py-2 rounded-xl bg-charcoal text-white font-semibold hover:opacity-95">ยืนยัน & เข้าใช้งาน</button>

@@ -9,7 +9,13 @@ import RatingModal from "../components/RatingModal.jsx";
 export default function FarmerDashboard(){
     const { user, db, provinces, setProfileModal, listFieldsByFarmer, addField, removeField, listOffers, confirmOffer, rejectOffer, findOrCreateChat, openChat, updateField, farmerConfirmPickup, rateBuyer, JOB_STATUS, setRatingModal,
         // Verification helpers from AppContext
-        getVerificationStatus, submitVerification, updateVerification } = useApp();
+        getVerificationStatus, submitVerification, updateVerification,
+        // Bank list for dropdown
+        banks,
+        // Secure upload policies & validator from AppContext
+        filePolicies,
+        validateUpload
+    } = useApp();
     const fields = listFieldsByFarmer(user.id);
     const navigate = useNavigate();
 
@@ -141,6 +147,26 @@ export default function FarmerDashboard(){
       selfieFile: null,
       landDocFile: null,
     });
+
+    // --- Secure file input helper (uses central policies from AppContext) ---
+    function handleFileChange(e, key){ // key: 'idCard' | 'selfie' | 'landDoc'
+      const f = e.target.files?.[0] || null;
+      if (!f) {
+        setKycForm(prev => ({ ...prev, [`${key}File`]: null }));
+        return;
+      }
+      // Validate against central policy (defense-in-depth)
+      const res = typeof validateUpload === 'function' ? validateUpload(f, key) : { ok: true };
+      if (!res.ok) {
+        setVerifyError(res.reason || "ไฟล์ไม่ผ่านเงื่อนไขที่กำหนด");
+        // reset input to avoid keeping invalid file
+        e.target.value = "";
+        setKycForm(prev => ({ ...prev, [`${key}File`]: null }));
+        return;
+      }
+      setVerifyError("");
+      setKycForm(prev => ({ ...prev, [`${key}File`]: f }));
+    }
 
     function onAdd(e){ e.preventDefault(); addField({ farmerId:user.id, ...form }); setForm({ name:"", area:"", crop:"", province:"" }); }
 
@@ -623,15 +649,44 @@ export default function FarmerDashboard(){
                     <div className="grid md:grid-cols-2 gap-3 text-sm">
                       <div className="col-span-2">
                         <label className="muted">เลขบัตรประชาชน</label>
-                        <input className="mt-1 w-full px-3 py-2 rounded-xl border" placeholder="xxxxxxxxxxxxx" value={kycForm.idNumber} onChange={e=>setKycForm(f=>({...f, idNumber:e.target.value}))} />
+                        <input
+                          className="mt-1 w-full px-3 py-2 rounded-xl border"
+                          placeholder="xxxxxxxxxxxxx"
+                          inputMode="numeric"
+                          pattern="\\d*"
+                          maxLength={13}
+                          value={kycForm.idNumber}
+                          onChange={e=>{
+                            const v = (e.target.value || '').replace(/\D/g,'');
+                            setKycForm(f=>({...f, idNumber:v}));
+                          }}
+                        />
                       </div>
                       <div>
                         <label className="muted">ธนาคาร</label>
-                        <input className="mt-1 w-full px-3 py-2 rounded-xl border" placeholder="เช่น กรุงไทย" value={kycForm.bankName} onChange={e=>setKycForm(f=>({...f, bankName:e.target.value}))} />
+                        <select
+                          className="mt-1 w-full px-3 py-2 rounded-xl border"
+                          value={kycForm.bankName}
+                          onChange={e=>setKycForm(f=>({...f, bankName:e.target.value}))}
+                        >
+                          <option value="">เลือกธนาคาร</option>
+                          {banks().map(b => <option key={b} value={b}>{b}</option>)}
+                        </select>
                       </div>
                       <div>
                         <label className="muted">เลขที่บัญชี</label>
-                        <input className="mt-1 w-full px-3 py-2 rounded-xl border" placeholder="xxxxxxxxxx" value={kycForm.bankNumber} onChange={e=>setKycForm(f=>({...f, bankNumber:e.target.value}))} />
+                        <input
+                          className="mt-1 w-full px-3 py-2 rounded-xl border"
+                          placeholder="เช่น 10-12 หลัก"
+                          inputMode="numeric"
+                          pattern="\\d*"
+                          maxLength={12}
+                          value={kycForm.bankNumber}
+                          onChange={e=>{
+                            const v = (e.target.value || '').replace(/\D/g,'');
+                            setKycForm(f=>({...f, bankNumber:v}));
+                          }}
+                        />
                       </div>
                       <div className="col-span-2">
                         <label className="muted">ที่อยู่ (ตำบล/อำเภอ/จังหวัด)</label>
@@ -639,15 +694,36 @@ export default function FarmerDashboard(){
                       </div>
                       <div>
                         <label className="muted">อัปโหลดรูปบัตรประชาชน</label>
-                        <input type="file" className="mt-1 block w-full text-xs" onChange={e=>setKycForm(f=>({...f, idCardFile:e.target.files?.[0]||null}))} />
+                        <input
+                          type="file"
+                          className="mt-1 block w-full text-xs"
+                          accept={(filePolicies?.idCard?.mime?.length
+                            ? filePolicies.idCard.mime.join(",")
+                            : (filePolicies?.idCard?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"))}
+                          onChange={(e)=>handleFileChange(e, "idCard")}
+                        />
                       </div>
                       <div>
                         <label className="muted">อัปโหลดรูปเซลฟี่คู่บัตร</label>
-                        <input type="file" className="mt-1 block w-full text-xs" onChange={e=>setKycForm(f=>({...f, selfieFile:e.target.files?.[0]||null}))} />
+                        <input
+                          type="file"
+                          className="mt-1 block w-full text-xs"
+                          accept={(filePolicies?.selfie?.mime?.length
+                            ? filePolicies.selfie.mime.join(",")
+                            : (filePolicies?.selfie?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png"))}
+                          onChange={(e)=>handleFileChange(e, "selfie")}
+                        />
                       </div>
                       <div className="col-span-2">
                         <label className="muted">เอกสารสิทธิ์ที่ดิน (ถ้ามี)</label>
-                        <input type="file" className="mt-1 block w-full text-xs" onChange={e=>setKycForm(f=>({...f, landDocFile:e.target.files?.[0]||null}))} />
+                        <input
+                          type="file"
+                          className="mt-1 block w-full text-xs"
+                          accept={(filePolicies?.landDoc?.mime?.length
+                            ? filePolicies.landDoc.mime.join(",")
+                            : (filePolicies?.landDoc?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"))}
+                          onChange={(e)=>handleFileChange(e, "landDoc")}
+                        />
                       </div>
                     </div>
                     {verifyError && <div className="mt-3 text-tangerine-red text-sm">{verifyError}</div>}

@@ -1,154 +1,233 @@
-import { useEffect, useState } from "react";
+// src/pages/UserManagement.jsx
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useApp } from "../context/AppContext.jsx";
+import Card from "../components/Card.jsx";
 
-export default function UserManagement() {
-    const { listUsers, setVerificationStatus } = useApp();
-    // 👆 ต้องมีฟังก์ชัน listUsers() ใน AppContext คืนค่า users ทั้งหมด
-    const [users, setUsers] = useState([]);
-    const [filter, setFilter] = useState("all"); // all | pending | approved | unsubmitted
-    const [query, setQuery] = useState("");
-    const [roleFilter, setRoleFilter] = useState("all"); // all | farmer | buyer | provider
-    const [sortBy, setSortBy] = useState("nameAsc"); // nameAsc | nameDesc
+export default function UserManagement(){
+    const { db, setVerificationStatus } = useApp();
+    const [params, setParams] = useSearchParams();
+    const tab = params.get("tab") || "users";
 
-    useEffect(() => {
-        async function fetchUsers() {
-            const all = await listUsers();
-            setUsers(all);
-        }
-        fetchUsers();
-    }, []);
+    const [detailOpen, setDetailOpen] = useState(false);
+    const [activeReq, setActiveReq] = useState(null); // verification request object
 
-    const filtered = users
-      // status filter
-      .filter(u => {
-        if (filter === "all") return true;
-        if (filter === "pending") return u.verificationStatus === "pending";
-        if (filter === "approved") return u.verificationStatus === "approved";
-        if (filter === "unsubmitted") return u.verificationStatus === "unsubmitted";
-        return true;
-      })
-      // role filter
-      .filter(u => roleFilter === "all" ? true : (u.role === roleFilter))
-      // search by name or phone (case-insensitive for name)
-      .filter(u => {
-        const q = query.trim().toLowerCase();
-        if (!q) return true;
-        const name = (u.name || "").toLowerCase();
-        const phone = (u.phone || "");
-        return name.includes(q) || phone.includes(q);
-      })
-      // sort
-      .sort((a,b)=>{
-        const an = (a.name || "").toLowerCase();
-        const bn = (b.name || "").toLowerCase();
-        if (sortBy === 'nameAsc') return an.localeCompare(bn);
-        if (sortBy === 'nameDesc') return bn.localeCompare(an);
-        return 0;
-      });
+    // สร้าง map: uid -> user
+    const userById = useMemo(()=>{
+        const m = new Map();
+        (db.users || []).forEach(u => m.set(u.id, u));
+        return m;
+    }, [db.users]);
+
+    const kycRows = useMemo(()=>{
+        return (db.verificationRequests || [])
+            .slice()
+            .sort((a,b)=> (b.submittedAt||0) - (a.submittedAt||0))
+            .map(r => {
+                const u = userById.get(r.uid);
+                return {
+                    ...r,
+                    user: u || { id:r.uid, name: "(ไม่พบผู้ใช้)", role: r.role, verified: "unverified" }
+                };
+            });
+    }, [db.verificationRequests, userById]);
+
+    const switchTab = (t)=> setParams(p => { p.set("tab", t); return p; });
+
+    function StatusPill({ status }){
+        const map = {
+            approved:   { text: "อนุมัติแล้ว",   cls:"bg-mint/15 text-avocado border-mint/30" },
+            rejected:   { text: "ถูกปฏิเสธ",     cls:"bg-tangerine-red/10 text-tangerine-red border-tangerine-red/20" },
+            pending:    { text: "กำลังตรวจสอบ",  cls:"bg-yellow-100 text-yellow-800 border-yellow-200" },
+        };
+        const cur = map[status] || map.pending;
+        return <span className={`inline-flex px-2 py-0.5 rounded-lg text-xs border ${cur.cls}`}>{cur.text}</span>;
+    }
 
     return (
-        <section className="p-6">
-            <h1 className="heading text-xl mb-4">จัดการผู้ใช้</h1>
+        <section className="w-full min-h-screen px-4 py-6">
+            <div className="mx-auto w-full max-w-6xl">
+                <div className="heading mb-3">User Management</div>
 
-            {/* Filters */}
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button
-                className={`px-3 py-1.5 rounded-xl text-sm transition border focus:outline-none focus:ring-2 focus:ring-offset-1 ${filter==='all' ? 'bg-avocado text-white border-avocado' : 'bg-white text-charcoal hover:bg-black/5'}`}
-                aria-pressed={filter==='all'}
-                onClick={()=>setFilter('all')}
-              >ทั้งหมด</button>
+                {/* Tabs */}
+                <div className="mb-4 inline-flex rounded-xl border border-black/10 bg-white p-0.5">
+                    <button
+                        onClick={()=>switchTab("users")}
+                        className={`px-3 py-1.5 text-sm rounded-lg transition ${tab==="users" ? "bg-mint/15 text-avocado font-medium" : "text-charcoal/70 hover:bg-black/5"}`}
+                    >
+                        Users
+                    </button>
+                    <button
+                        onClick={()=>switchTab("kyc")}
+                        className={`px-3 py-1.5 text-sm rounded-lg transition ${tab==="kyc" ? "bg-mint/15 text-avocado font-medium" : "text-charcoal/70 hover:bg-black/5"}`}
+                    >
+                        KYC Requests
+                    </button>
+                </div>
 
-              <button
-                className={`px-3 py-1.5 rounded-xl text-sm transition border focus:outline-none focus:ring-2 focus:ring-offset-1 ${filter==='approved' ? 'bg-avocado text-white border-avocado' : 'bg-white text-charcoal hover:bg-black/5'}`}
-                aria-pressed={filter==='approved'}
-                onClick={()=>setFilter('approved')}
-              >ยืนยันแล้ว</button>
+                {/* USERS TAB */}
+                {tab === "users" && (
+                    <Card>
+                        <div className="heading mb-2">รายชื่อผู้ใช้</div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead>
+                                <tr className="text-left text-charcoal/70">
+                                    <th className="py-2 pr-3">ชื่อ</th>
+                                    <th className="py-2 pr-3">บทบาท</th>
+                                    <th className="py-2 pr-3">สถานะยืนยัน</th>
+                                    <th className="py-2 pr-3">เบอร์โทร</th>
+                                    <th className="py-2">อีเมล</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {(db.users || []).map(u => (
+                                    <tr key={u.id} className="border-t border-black/5">
+                                        <td className="py-2 pr-3">{u.name || "-"}</td>
+                                        <td className="py-2 pr-3">{u.role || "-"}</td>
+                                        <td className="py-2 pr-3">{u.verified || "unverified"}</td>
+                                        <td className="py-2 pr-3">{u.phone || "-"}</td>
+                                        <td className="py-2">{u.email || "-"}</td>
+                                    </tr>
+                                ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+                )}
 
-              <button
-                className={`px-3 py-1.5 rounded-xl text-sm transition border focus:outline-none focus:ring-2 focus:ring-offset-1 ${filter==='pending' ? 'bg-avocado text-white border-avocado' : 'bg-white text-charcoal hover:bg-black/5'}`}
-                aria-pressed={filter==='pending'}
-                onClick={()=>setFilter('pending')}
-              >รอยืนยัน</button>
-
-              <button
-                className={`px-3 py-1.5 rounded-xl text-sm transition border focus:outline-none focus:ring-2 focus:ring-offset-1 ${filter==='unsubmitted' ? 'bg-avocado text-white border-avocado' : 'bg-white text-charcoal hover:bg-black/5'}`}
-                aria-pressed={filter==='unsubmitted'}
-                onClick={()=>setFilter('unsubmitted')}
-              >ยังไม่ส่ง</button>
+                {/* KYC TAB */}
+                {tab === "kyc" && (
+                    <Card>
+                        <div className="heading mb-2">คำขอยืนยันตัวตน (KYC)</div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead>
+                                <tr className="text-left text-charcoal/70">
+                                    <th className="py-2 pr-3">ผู้ใช้</th>
+                                    <th className="py-2 pr-3">บทบาท</th>
+                                    <th className="py-2 pr-3">สถานะคำขอ</th>
+                                    <th className="py-2 pr-3">ส่งเมื่อ</th>
+                                    <th className="py-2 pr-3">อัปเดตล่าสุด</th>
+                                    <th className="py-2">การดำเนินการ</th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                {kycRows.length === 0 && (
+                                    <tr>
+                                        <td className="py-4 text-charcoal/60" colSpan={6}>ยังไม่มีคำขอยืนยันตัวตน</td>
+                                    </tr>
+                                )}
+                                {kycRows.map(r => (
+                                    <tr key={r.id} className="border-t border-black/5">
+                                        <td className="py-2 pr-3">{r.user?.name || "-"}</td>
+                                        <td className="py-2 pr-3">{r.user?.role || r.role || "-"}</td>
+                                        <td className="py-2 pr-3"><StatusPill status={r.status} /></td>
+                                        <td className="py-2 pr-3">{r.submittedAt ? new Date(r.submittedAt).toLocaleString("th-TH") : "-"}</td>
+                                        <td className="py-2 pr-3">{r.updatedAt ? new Date(r.updatedAt).toLocaleString("th-TH") : "-"}</td>
+                                        <td className="py-2">
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    className="btn-secondary px-2 py-1 text-xs"
+                                                    onClick={() => { setActiveReq(r); setDetailOpen(true); }}
+                                                >
+                                                    ดูข้อมูล
+                                                </button>
+                                                <button
+                                                    className="btn-primary px-2 py-1 text-xs"
+                                                    onClick={() => setVerificationStatus(r.uid, "approved")}
+                                                >
+                                                    อนุมัติ
+                                                </button>
+                                                <button
+                                                    className="px-2 py-1 text-xs rounded-xl border border-tangerine-red text-tangerine-red hover:bg-tangerine-red/10"
+                                                    onClick={() => setVerificationStatus(r.uid, "rejected")}
+                                                >
+                                                    ปฏิเสธ
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+                )}
             </div>
 
-            {/* Search & role/sort */}
-            <div className="mb-4 grid grid-cols-1 md:grid-cols-3 gap-2">
-              <input
-                type="text"
-                className="w-full px-3 py-2 rounded-xl border"
-                placeholder="ค้นหาชื่อหรือเบอร์โทร..."
-                value={query}
-                onChange={e=>setQuery(e.target.value)}
-              />
-              <select
-                className="w-full px-3 py-2 rounded-xl border"
-                value={roleFilter}
-                onChange={e=>setRoleFilter(e.target.value)}
-              >
-                <option value="all">ทุกบทบาท</option>
-                <option value="farmer">Farmer</option>
-                <option value="buyer">Buyer</option>
-                <option value="provider">Provider</option>
-              </select>
-              <select
-                className="w-full px-3 py-2 rounded-xl border"
-                value={sortBy}
-                onChange={e=>setSortBy(e.target.value)}
-              >
-                <option value="nameAsc">เรียงชื่อ ก → ฮ</option>
-                <option value="nameDesc">เรียงชื่อ ฮ → ก</option>
-              </select>
-            </div>
+            {/* DETAILS MODAL */}
+            {detailOpen && activeReq && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center">
+                    <div className="absolute inset-0 bg-black/40" onClick={()=>setDetailOpen(false)} />
+                    <div className="relative z-10 w-[90vw] max-w-2xl">
+                        <Card>
+                            <div className="heading mb-3">รายละเอียดคำขอยืนยันตัวตน</div>
 
-            {/* Table */}
-            <table className="w-full text-sm border">
-                <thead className="bg-gray-100">
-                <tr>
-                    <th className="p-2 border">ชื่อ</th>
-                    <th className="p-2 border">เบอร์โทร</th>
-                    <th className="p-2 border">บทบาท</th>
-                    <th className="p-2 border">สถานะยืนยัน</th>
-                    <th className="p-2 border">จัดการ</th>
-                </tr>
-                </thead>
-                <tbody>
-                {filtered.map(u => (
-                    <tr key={u.id} className="border-t">
-                        <td className="p-2">{u.name || "-"}</td>
-                        <td className="p-2">{u.phone}</td>
-                        <td className="p-2">{u.role}</td>
-                        <td className="p-2">
-                            {u.verificationStatus === "approved"
-                                ? <span className="text-green-600">ยืนยันแล้ว</span>
-                                : u.verificationStatus === "pending"
-                                    ? <span className="text-yellow-600">รอยืนยัน</span>
-                                    : <span className="text-gray-500">ยังไม่ส่ง</span>
-                            }
-                        </td>
-                        <td className="p-2 flex gap-2">
-                            {u.verificationStatus !== "approved" && (
-                                <button className="btn-primary text-xs"
-                                        onClick={()=>setVerificationStatus(u.id, "approved")}>
-                                    อนุมัติ
-                                </button>
-                            )}
-                            {u.verificationStatus !== "rejected" && (
-                                <button className="btn-secondary text-xs"
-                                        onClick={()=>setVerificationStatus(u.id, "rejected")}>
-                                    ปฏิเสธ
-                                </button>
-                            )}
-                        </td>
-                    </tr>
-                ))}
-                </tbody>
-            </table>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                                <div>
+                                    <div className="muted mb-1">ผู้ใช้</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.user?.name || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">บทบาท</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.user?.role || activeReq.role || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">สถานะคำขอ</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.status}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">เลขบัตรประชาชน</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.idNumber || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">ธนาคาร</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.bankName || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">เลขที่บัญชี</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.bankNumber || "-"}</div>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <div className="muted mb-1">ที่อยู่</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.address || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">ไฟล์บัตรประชาชน</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.idCardName || "-"}</div>
+                                </div>
+                                <div>
+                                    <div className="muted mb-1">ไฟล์เซลฟี่คู่บัตร</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.selfieName || "-"}</div>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <div className="muted mb-1">เอกสารสิทธิ์ที่ดิน</div>
+                                    <div className="px-3 py-2 rounded-xl border border-black/10 bg-black/5">{activeReq.fields?.landDocName || "-"}</div>
+                                </div>
+                            </div>
+
+                            <div className="mt-4 flex items-center justify-between gap-2">
+                                <div className="text-xs text-charcoal/60">
+                                    ส่งเมื่อ: {activeReq.submittedAt ? new Date(activeReq.submittedAt).toLocaleString("th-TH") : "-"}
+                                    {" • "}
+                                    อัปเดตล่าสุด: {activeReq.updatedAt ? new Date(activeReq.updatedAt).toLocaleString("th-TH") : "-"}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button className="btn-secondary" onClick={()=>setDetailOpen(false)}>ปิด</button>
+                                    <button className="btn-primary" onClick={()=>{ setVerificationStatus(activeReq.uid, "approved"); setDetailOpen(false); }}>
+                                        อนุมัติ
+                                    </button>
+                                    <button className="px-3 py-2 rounded-xl border border-tangerine-red text-tangerine-red hover:bg-tangerine-red/10"
+                                            onClick={()=>{ setVerificationStatus(activeReq.uid, "rejected"); setDetailOpen(false); }}>
+                                        ปฏิเสธ
+                                    </button>
+                                </div>
+                            </div>
+                        </Card>
+                    </div>
+                </div>
+            )}
         </section>
     );
 }

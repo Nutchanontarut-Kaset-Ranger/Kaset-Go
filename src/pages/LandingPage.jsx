@@ -108,7 +108,7 @@ export default function LandingPage(){
     ];
     return (
         <motion.section
-          className="relative w-full min-h-screen flex flex-col items-center px-4 pb-32 bg-white overflow-x-hidden"
+          className="relative w-full min-h-[100dvh] flex flex-col items-center px-4 pb-0 bg-white overflow-x-hidden"
           initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -30 }}
@@ -246,8 +246,65 @@ export default function LandingPage(){
               </div>
               </Card>
             </section>
-          {/* Bottom gradient fade */}
-          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-[#F7DDAD] to-transparent" />
+
+            {/* Full-bleed gradient + footer (cancel section padding) */}
+            <div className="mt-auto w-screen self-center">
+              <div className="w-full h-32 shrink-0 bg-gradient-to-t from-[#F7DDAD] to-transparent" />
+
+              <footer className="w-full shrink-0 bg-[#30474F] text-white">
+                <div className="w-full px-0 py-8 grid grid-cols-1 sm:grid-cols-3 gap-6 items-center">
+                  {/* Brand */}
+                  <div className="flex items-center gap-3">
+                    <img src={logoHero} alt="Kaset-Go" className="h-10 w-10 rounded-full object-cover" />
+                    <div>
+                      <div className="font-semibold tracking-wide">Kaset-Go</div>
+                      <div className="text-xs text-white/70">by Kaset-Rangers</div>
+                    </div>
+                  </div>
+
+                  {/* (Quick links removed as requested) */}
+
+                  {/* Socials */}
+                  <div className="flex items-center gap-4 justify-start sm:justify-end">
+                    <a
+                      href="https://www.facebook.com/profile.php?id=61579298563866"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Facebook"
+                      className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition"
+                      title="Facebook"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M22 12.06C22 6.51 17.52 2 12 2S2 6.51 2 12.06C2 17.06 5.66 21.2 10.44 22v-7.01H7.9v-2.93h2.54V9.41c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.47h-1.26c-1.24 0-1.63.78-1.63 1.58v1.9h2.78l-.44 2.93h-2.34V22C18.34 21.2 22 17.06 22 12.06Z" fill="currentColor"/>
+                      </svg>
+                    </a>
+                    <a
+                      href="https://www.instagram.com/kaetr.marketing?igsh=MXRybG16Y2s2bHpxbw=="
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Instagram"
+                      className="p-2 rounded-full bg-white/10 hover:bg-white/20 transition"
+                      title="Instagram"
+                    >
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7Zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0 2.2A2.8 2.8 0 1 0 12 15.8 2.8 2.8 0 0 0 12 9.2Zm5.25-.95a1.05 1.05 0 1 1 0 2.1 1.05 1.05 0 0 1 0-2.1Z" fill="currentColor"/>
+                      </svg>
+                    </a>
+                  </div>
+                </div>
+
+                <div className="border-t border-white/10">
+                  <div className="w-full px-0 py-4 text-xs text-white/70 flex flex-col sm:flex-row items-center justify-between gap-2">
+                    <span>© {new Date().getFullYear()} Kaset-Go. สงวนลิขสิทธิ์.</span>
+                    <div className="flex gap-3">
+                      <a href="#" className="hover:text-white/90">นโยบายความเป็นส่วนตัว</a>
+                      <a href="#" className="hover:text-white/90">ข้อกำหนดการใช้งาน</a>
+                      <a href="#" className="hover:text-white/90">ติดต่อทีมงาน</a>
+                    </div>
+                  </div>
+                </div>
+              </footer>
+            </div>
         </motion.section>
     );
 }

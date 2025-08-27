@@ -21,6 +21,42 @@ export default function RegisterPage(){
     const PHONE_RE = /^0\d{9}$/; // Thai mobile: 10 digits starting with 0
     const [dobErr, setDobErr] = useState("");
     const DOB_RE = /^(\d{2})\/(\d{2})\/(\d{4})$/; // DD/MM/YYYY (พ.ศ.)
+    // --- Email helpers ---
+    const [emailErr, setEmailErr] = useState("");
+    const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+    const EMAIL_SAN = /[^A-Za-z0-9._%+\-@]/g;
+    // --- Name helpers ---
+    const NAME_RE = /^[A-Za-zก-๙\s]{1,50}$/; // Thai/English letters and spaces, 1-50 chars
+    const NAME_SAN = /[^A-Za-zก-๙\s]/g;      // remove any special characters/digits
+    const [firstNameErr, setFirstNameErr] = useState("");
+    const [lastNameErr, setLastNameErr] = useState("");
+    useEffect(()=>{
+      const v = (form.email || '').trim();
+      if (!v) { setEmailErr(''); return; } // optional field
+      if (!EMAIL_RE.test(v)) {
+        setEmailErr('รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com');
+      } else {
+        setEmailErr('');
+      }
+    }, [form.email]);
+    useEffect(()=>{
+      const v = (form.firstName || "").trim();
+      if (!v) { setFirstNameErr("กรอกชื่อ"); return; }
+      if (!NAME_RE.test(v)) {
+        setFirstNameErr("ชื่อห้ามมีอักขระพิเศษ และต้องเป็นอักษรไทย/อังกฤษเท่านั้น");
+      } else {
+        setFirstNameErr("");
+      }
+    }, [form.firstName]);
+    useEffect(()=>{
+      const v = (form.lastName || "").trim();
+      if (!v) { setLastNameErr("กรอกนามสกุล"); return; }
+      if (!NAME_RE.test(v)) {
+        setLastNameErr("นามสกุลห้ามมีอักขระพิเศษ และต้องเป็นอักษรไทย/อังกฤษเท่านั้น");
+      } else {
+        setLastNameErr("");
+      }
+    }, [form.lastName]);
     // --- Input format helpers ---
     const onlyDigits = (s) => (s || "").replace(/\D/g, "");
     const formatDobInput = (raw) => {
@@ -99,6 +135,7 @@ export default function RegisterPage(){
             setErr(dobErr);
             return;
         }
+        if (emailErr) { setErr(emailErr); return; }
         setShowTerms(true);
         setAcceptedTerms(false);
         setCanCheckTerms(false);
@@ -148,11 +185,53 @@ export default function RegisterPage(){
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-sm heading mb-1">ชื่อ</label>
-                          <input className="w-full px-3 py-2 rounded-xl border" value={form.firstName} onChange={e=>setForm({...form, firstName:e.target.value})} required />
+                          <input
+                            className={`w-full px-3 py-2 rounded-xl border ${firstNameErr ? 'border-tangerine-red' : ''}`}
+                            value={form.firstName}
+                            onChange={e=>{
+                              const sanitized = (e.target.value || "").replace(NAME_SAN, "").slice(0,50);
+                              setForm({...form, firstName: sanitized});
+                            }}
+                            onKeyDown={(e)=>{
+                              const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                              const isLetterOrSpace = /^[A-Za-zก-๙ ]$/.test(e.key);
+                              if (!isLetterOrSpace && !allow.includes(e.key)) e.preventDefault();
+                            }}
+                            inputMode="text"
+                            pattern="[A-Za-zก-๙\\s]{1,50}"
+                            title="อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค ไม่เกิน 50 ตัวอักษร"
+                            aria-invalid={!!firstNameErr}
+                            aria-describedby="firstNameHelp"
+                            required
+                          />
+                          <p id="firstNameHelp" className={`text-xs mt-1 ${firstNameErr ? 'text-tangerine-red' : 'muted'}`}>
+                            {firstNameErr || 'อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค'}
+                          </p>
                         </div>
                         <div>
                           <label className="block text-sm heading mb-1">นามสกุล</label>
-                          <input className="w-full px-3 py-2 rounded-xl border" value={form.lastName} onChange={e=>setForm({...form, lastName:e.target.value})} required />
+                          <input
+                            className={`w-full px-3 py-2 rounded-xl border ${lastNameErr ? 'border-tangerine-red' : ''}`}
+                            value={form.lastName}
+                            onChange={e=>{
+                              const sanitized = (e.target.value || "").replace(NAME_SAN, "").slice(0,50);
+                              setForm({...form, lastName: sanitized});
+                            }}
+                            onKeyDown={(e)=>{
+                              const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                              const isLetterOrSpace = /^[A-Za-zก-๙ ]$/.test(e.key);
+                              if (!isLetterOrSpace && !allow.includes(e.key)) e.preventDefault();
+                            }}
+                            inputMode="text"
+                            pattern="[A-Za-zก-๙\\s]{1,50}"
+                            title="อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค ไม่เกิน 50 ตัวอักษร"
+                            aria-invalid={!!lastNameErr}
+                            aria-describedby="lastNameHelp"
+                            required
+                          />
+                          <p id="lastNameHelp" className={`text-xs mt-1 ${lastNameErr ? 'text-tangerine-red' : 'muted'}`}>
+                            {lastNameErr || 'อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค'}
+                          </p>
                         </div>
                       </div>
 
@@ -207,11 +286,34 @@ export default function RegisterPage(){
 
                       <div>
                         <label className="block text-sm heading mb-1">อีเมล (ไม่บังคับ)</label>
-                        <input type="email" className="w-full px-3 py-2 rounded-xl border" value={form.email||""} onChange={e=>setForm({...form, email:e.target.value})} placeholder="example@domain.com" />
+                        <input
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+                          title="รูปแบบอีเมล เช่น name@example.com"
+                          className={`w-full px-3 py-2 rounded-xl border ${emailErr ? 'border-tangerine-red' : ''}`}
+                          value={form.email || ''}
+                          onChange={e=>{
+                            const sanitized = (e.target.value || '').replace(EMAIL_SAN, '');
+                            setForm({...form, email: sanitized});
+                          }}
+                          onKeyDown={(e)=>{
+                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                            const ok = /[A-Za-z0-9@._%+\-]/.test(e.key) || allow.includes(e.key);
+                            if (!ok) e.preventDefault();
+                          }}
+                          aria-invalid={!!emailErr}
+                          aria-describedby="emailHelp"
+                          placeholder="name@example.com"
+                        />
+                        <p id="emailHelp" className={`text-xs mt-1 ${emailErr ? 'text-tangerine-red' : 'muted'}`}>
+                          {emailErr || 'ใช้อักษร a–z, 0–9 และ . _ % + - เท่านั้น'}
+                        </p>
                       </div>
 
                       {err && <p className="text-sm text-tangerine-red">{err}</p>}
-                      <button disabled={!!phoneErr || !!dobErr} className={`w-full btn-primary ${(phoneErr || dobErr) ? 'opacity-50 cursor-not-allowed' : ''}`}>รับรหัส OTP</button>
+                      <button disabled={!!phoneErr || !!dobErr || !!emailErr || !!firstNameErr || !!lastNameErr} className={`w-full btn-primary ${(phoneErr || dobErr || emailErr || firstNameErr || lastNameErr) ? 'opacity-50 cursor-not-allowed' : ''}`}>รับรหัส OTP</button>
                       <p className="text-xs muted text-center">มีบัญชีแล้ว? <Link to="/login" className="underline text-mint">เข้าสู่ระบบ</Link></p>
                     </form>
                 )}

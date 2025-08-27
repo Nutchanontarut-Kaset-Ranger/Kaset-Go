@@ -58,6 +58,16 @@ export default function ProfileModal(){
 
     const [dobError, setDobError] = useState("");
     const [phoneError, setPhoneError] = useState("");
+    const [emailError, setEmailError] = useState("");
+
+    // ---- Name validation (Thai/English letters, spaces, hyphen, apostrophe) ----
+    const NAME_CHAR = /^[\p{Script=Thai}A-Za-z\s'\-]$/u; // single allowed char
+    const NAME_FULL = /^[\p{Script=Thai}A-Za-z\s'\-]{1,80}$/u; // full string rule
+    const NAME_SANITIZE = /[^\p{Script=Thai}A-Za-z\s'\-]/gu;
+    const sanitizeName = (v = "") => v.replace(NAME_SANITIZE, "");
+
+    const [firstNameError, setFirstNameError] = useState("");
+    const [lastNameError, setLastNameError] = useState("");
 
     const MAX_AVATAR_SIZE = 2 * 1024 * 1024; // 2MB
     const ALLOWED_IMAGE_MIME = ["image/jpeg", "image/png", "image/webp"];
@@ -73,6 +83,16 @@ export default function ProfileModal(){
         // Final validations
         let hasError = false;
 
+        // Name validations (Thai/English only)
+        if (!NAME_FULL.test((firstName||"").trim())) {
+          setFirstNameError("กรุณากรอกชื่อเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
+          hasError = true;
+        }
+        if (!NAME_FULL.test((lastName||"").trim())) {
+          setLastNameError("กรุณากรอกนามสกุลเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
+          hasError = true;
+        }
+
         if (dob) {
           const v = validateDob(dob);
           if (!v.ok) { setDobError(v.reason); hasError = true; }
@@ -81,6 +101,16 @@ export default function ProfileModal(){
         if (!phone || phone.length < 9 || phone.length > 12) {
           setPhoneError("กรุณากรอกเบอร์ 9-12 หลัก");
           hasError = true;
+        }
+
+        if (email) {
+          const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+          if (!emailRegex.test(email)) {
+            setEmailError("รูปแบบอีเมลไม่ถูกต้อง");
+            hasError = true;
+          } else {
+            setEmailError("");
+          }
         }
 
         if (hasError) return;
@@ -136,24 +166,44 @@ export default function ProfileModal(){
                 <div>
                   <label className="muted">ชื่อ</label>
                   <input
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-black/10"
+                    className={`mt-1 w-full px-3 py-2 rounded-xl border ${firstNameError ? "border-tangerine-red" : "border-black/10"}`}
                     value={firstName}
-                    onChange={e=>setFirstName(e.target.value)}
+                    onChange={(e)=>{
+                      const v = sanitizeName(e.target.value).slice(0,80);
+                      setFirstName(v);
+                      setFirstNameError(v.trim() ? "" : "กรุณากรอกชื่อ (ห้ามใช้อักขระพิเศษ)");
+                    }}
+                    onBlur={()=>{
+                      const ok = NAME_FULL.test((firstName||"").trim());
+                      setFirstNameError(ok ? "" : "กรุณากรอกชื่อเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
+                    }}
                     placeholder="เช่น สมชาย"
                     autoComplete="given-name"
                     maxLength={80}
+                    inputMode="text"
                   />
+                  {firstNameError && <div className="text-xs text-tangerine-red mt-1">{firstNameError}</div>}
                 </div>
                 <div>
                   <label className="muted">นามสกุล</label>
                   <input
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-black/10"
+                    className={`mt-1 w-full px-3 py-2 rounded-xl border ${lastNameError ? "border-tangerine-red" : "border-black/10"}`}
                     value={lastName}
-                    onChange={e=>setLastName(e.target.value)}
+                    onChange={(e)=>{
+                      const v = sanitizeName(e.target.value).slice(0,80);
+                      setLastName(v);
+                      setLastNameError(v.trim() ? "" : "กรุณากรอกนามสกุล (ห้ามใช้อักขระพิเศษ)");
+                    }}
+                    onBlur={()=>{
+                      const ok = NAME_FULL.test((lastName||"").trim());
+                      setLastNameError(ok ? "" : "กรุณากรอกนามสกุลเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
+                    }}
                     placeholder="เช่น ใจดี"
                     autoComplete="family-name"
                     maxLength={80}
+                    inputMode="text"
                   />
+                  {lastNameError && <div className="text-xs text-tangerine-red mt-1">{lastNameError}</div>}
                 </div>
               </div>
 
@@ -216,22 +266,32 @@ export default function ProfileModal(){
               <div>
                 <label className="muted">อีเมล (ไม่บังคับ)</label>
                 <input
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-black/10"
+                  className={`mt-1 w-full px-3 py-2 rounded-xl border ${emailError ? "border-tangerine-red" : "border-black/10"}`}
                   value={email}
-                  onChange={e=>setEmail(e.target.value)}
+                  onChange={(e)=> setEmail(e.target.value.trim())}
                   placeholder="name@example.com"
                   type="email"
                   autoComplete="email"
+                  inputMode="email"
+                  onBlur={()=>{
+                    if (email) {
+                      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$/;
+                      setEmailError(emailRegex.test(email) ? "" : "รูปแบบอีเมลไม่ถูกต้อง");
+                    } else {
+                      setEmailError("");
+                    }
+                  }}
                 />
+                {emailError && <div className="text-xs text-tangerine-red mt-1">{emailError}</div>}
               </div>
             </div>
 
             <div className="mt-4 flex items-center justify-end gap-2">
               <button className="btn-secondary" onClick={()=>setProfileModal(false)}>ยกเลิก</button>
               <button
-                className={`btn-primary ${ (phoneError || dobError || fileError) ? "opacity-60 cursor-not-allowed" : "" }`}
+                className={`btn-primary ${ (phoneError || dobError || fileError || emailError || firstNameError || lastNameError) ? "opacity-60 cursor-not-allowed" : "" }`}
                 onClick={save}
-                disabled={Boolean(phoneError || dobError || fileError) || !firstName.trim() || !lastName.trim() || !phone}
+                disabled={Boolean(phoneError || dobError || fileError || emailError || firstNameError || lastNameError) || !firstName.trim() || !lastName.trim() || !phone}
               >
                 บันทึก
               </button>

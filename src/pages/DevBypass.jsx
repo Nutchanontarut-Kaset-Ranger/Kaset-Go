@@ -17,6 +17,17 @@ export default function DevBypass(){
                 <div className="grid grid-cols-1 gap-2">
                     <button className="btn-primary" onClick={()=>go("farmer")}>ไป Farmer Dashboard</button>
                     <button className="btn-primary" onClick={()=>go("buyer")}>ไป Buyer Dashboard</button>
+                    <button
+                        className="btn-danger w-full mt-2"
+                        onClick={() => {
+                            if (window.confirm("คุณแน่ใจหรือไม่ว่าต้องการลบข้อมูลทั้งหมดใน LocalStorage?")) {
+                                localStorage.clear();
+                                window.location.reload();
+                            }
+                        }}
+                    >
+                        รีเซ็ต LocalStorage
+                    </button>
                 </div>
                 <div className="mt-4 border-t pt-4">
                   <button className="btn-secondary w-full" onClick={() => nav('/user-management')}>

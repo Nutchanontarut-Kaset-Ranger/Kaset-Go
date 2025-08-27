@@ -115,6 +115,9 @@ export default function FarmerDashboard(){
     }, [db.jobs, db.fields, user?.id, range]);
 
     const [form, setForm] = useState({ name:"", area:"", crop:"", province:"" });
+    // --- Input sanitization helpers ---
+    const sanitizeFieldName = (v) => (v || "").replace(/[^0-9A-Za-zก-๙\s]/g, "").slice(0, 80);
+    const sanitizeInt = (v) => (v || "").replace(/\D/g, "");
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [confirmField, setConfirmField] = useState(null); // { id, name }
     const [confirmText, setConfirmText] = useState("");
@@ -122,7 +125,13 @@ export default function FarmerDashboard(){
 
     const [confirmAddOpen, setConfirmAddOpen] = useState(false);
     const [addError, setAddError] = useState("");
-    const isValid = form.name.trim() && form.crop.trim() && form.province.trim() && Number(form.area) > 0;
+    const isValid = (
+      !!form.name.trim() &&
+      !!form.province.trim() &&
+      /^[0-9A-Za-zก-๙\s]+$/.test(form.name) &&
+      /^\d+$/.test(form.area) && Number(form.area) > 0 &&
+      /^\d+$/.test(form.crop) && Number(form.crop) >= 0
+    );
     const [editOpen, setEditOpen] = useState(false);
     const [editTarget, setEditTarget] = useState(null); // { id, name, area, crop, province }
     const [editError, setEditError] = useState("");
@@ -486,13 +495,38 @@ export default function FarmerDashboard(){
                   {/* Add Field Form - balanced center */}
                   <div className="mt-6">
                     <form id="add-field-form" onSubmit={(e)=>e.preventDefault()} className="mx-auto w-full max-w-3xl grid md:grid-cols-5 gap-2 items-end">
-                      <input className="px-2.5 py-2 text-sm rounded-xl border" placeholder="ชื่อแปลง" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/>
+                      <div className="flex flex-col">
+                        <input
+                          className="px-2.5 py-2 text-sm rounded-xl border"
+                          placeholder="ชื่อแปลง"
+                          value={form.name}
+                          onChange={e=>setForm({...form, name: sanitizeFieldName(e.target.value)})}
+                        />
+                      </div>
                       <select className="px-2.5 py-2 text-sm rounded-xl border" value={form.province} onChange={e=>setForm({...form, province:e.target.value})}>
                         <option value="">เลือกจังหวัด</option>
                         {provinces().map(p=> <option key={p} value={p}>{p}</option>)}
                       </select>
-                      <input className="px-2.5 py-2 text-sm rounded-xl border" placeholder="พื้นที่ (ไร่)" type="number" value={form.area} onChange={e=>setForm({...form,area:e.target.value})}/>
-                      <input className="px-2.5 py-2 text-sm rounded-xl border" placeholder="ชีวมวล (ตัน)" value={form.crop} onChange={e=>setForm({...form,crop:e.target.value})}/>
+                      <div className="flex flex-col">
+                        <input
+                          className="px-2.5 py-2 text-sm rounded-xl border"
+                          placeholder="พื้นที่ (ไร่)"
+                          type="text"
+                          inputMode="numeric"
+                          value={form.area}
+                          onChange={e=>setForm({...form, area: sanitizeInt(e.target.value)})}
+                        />
+                      </div>
+                      <div className="flex flex-col">
+                        <input
+                          className="px-2.5 py-2 text-sm rounded-xl border"
+                          placeholder="ชีวมวล (ตัน)"
+                          type="text"
+                          inputMode="numeric"
+                          value={form.crop}
+                          onChange={e=>setForm({...form, crop: sanitizeInt(e.target.value)})}
+                        />
+                      </div>
                       <button
                         type="button"
                         className={`btn-primary w-full md:w-auto px-3 py-2 text-sm ${!isValid ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -563,7 +597,13 @@ export default function FarmerDashboard(){
                       onClick={() => {
                         setAddError("");
                         try {
-                          addField({ farmerId:user.id, name:form.name, area:form.area, crop:form.crop, province:form.province });
+                          addField({
+                            farmerId: user.id,
+                            name: form.name,
+                            area: Number(form.area),
+                            crop: String(form.crop),
+                            province: form.province
+                          });
                           setConfirmAddOpen(false);
                           setForm({ name:"", area:"", crop:"", province:"" });
                         } catch (e){
@@ -581,25 +621,37 @@ export default function FarmerDashboard(){
                 <div className="relative z-10 w-[90vw] max-w-md rounded-2xl bg-white shadow-xl border border-black/10 p-4">
                   <div className="heading mb-2">แก้ไขแปลง</div>
                   <div className="grid gap-2">
-                    <input
-                      className="px-3 py-2 rounded-xl border border-black/10"
-                      placeholder="ชื่อแปลง"
-                      value={editTarget?.name || ''}
-                      onChange={e=>setEditTarget(t=>({...t, name:e.target.value}))}
-                    />
-                    <input
-                      className="px-3 py-2 rounded-xl border border-black/10"
-                      placeholder="พื้นที่ (ไร่)"
-                      type="number"
-                      value={editTarget?.area || ''}
-                      onChange={e=>setEditTarget(t=>({...t, area:e.target.value}))}
-                    />
-                    <input
-                      className="px-3 py-2 rounded-xl border border-black/10"
-                      placeholder="พืช/ชีวมวล"
-                      value={editTarget?.crop || ''}
-                      onChange={e=>setEditTarget(t=>({...t, crop:e.target.value}))}
-                    />
+                    <div className="flex flex-col">
+                      <input
+                        className="px-3 py-2 rounded-xl border border-black/10"
+                        placeholder="ชื่อแปลง"
+                        value={editTarget?.name || ''}
+                        onChange={e=>setEditTarget(t=>({...t, name: sanitizeFieldName(e.target.value)}))}
+                      />
+                      <div className="text-[11px] text-charcoal/60">ชื่อแปลง: ใส่ได้เฉพาะตัวอักษร/ตัวเลข ห้ามอักขระพิเศษ</div>
+                    </div>
+                    <div className="flex flex-col">
+                      <input
+                        className="px-3 py-2 rounded-xl border border-black/10"
+                        placeholder="พื้นที่ (ไร่)"
+                        type="text"
+                        inputMode="numeric"
+                        value={editTarget?.area || ''}
+                        onChange={e=>setEditTarget(t=>({...t, area: sanitizeInt(e.target.value)}))}
+                      />
+                      <div className="text-[11px] text-charcoal/60">ใส่เฉพาะตัวเลข</div>
+                    </div>
+                    <div className="flex flex-col">
+                      <input
+                        className="px-3 py-2 rounded-xl border border-black/10"
+                        placeholder="พืช/ชีวมวล"
+                        type="text"
+                        inputMode="numeric"
+                        value={editTarget?.crop || ''}
+                        onChange={e=>setEditTarget(t=>({...t, crop: sanitizeInt(e.target.value)}))}
+                      />
+                      <div className="text-[11px] text-charcoal/60">ใส่เฉพาะตัวเลข (ตัน)</div>
+                    </div>
                     <select
                       className="px-3 py-2 rounded-xl border border-black/10"
                       value={editTarget?.province || ''}
@@ -617,14 +669,20 @@ export default function FarmerDashboard(){
                       onClick={() => {
                         setEditError('');
                         const draft = editTarget || {};
-                        const ok = (draft.name||'').trim() && (draft.crop||'').trim() && (draft.province||'').trim() && Number(draft.area) > 0;
-                        if (!ok) { setEditError('กรุณากรอกข้อมูลให้ครบและพื้นที่ต้องมากกว่า 0'); return; }
+                        const ok = (
+                          (draft.name||'').trim() &&
+                          (draft.province||'').trim() &&
+                          /^[0-9A-Za-zก-๙\s]+$/.test(draft.name||'') &&
+                          /^\d+$/.test(String(draft.area||'')) && Number(draft.area) > 0 &&
+                          /^\d+$/.test(String(draft.crop||''))
+                        );
+                        if (!ok) { setEditError('กรุณากรอกข้อมูลให้ครบและข้อมูลต้องถูกต้อง'); return; }
                         if (typeof updateField === 'function') {
                           try {
                             updateField(draft.id, {
                               name: draft.name,
                               area: Number(draft.area),
-                              crop: draft.crop,
+                              crop: String(draft.crop),
                               province: draft.province,
                             });
                             setEditOpen(false);

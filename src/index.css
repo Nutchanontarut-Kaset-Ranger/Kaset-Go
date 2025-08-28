@@ -10,17 +10,25 @@
     --color-tangerine-red: #E74C3C; /* แจ้งเตือน/ข้อผิดพลาด */
     --color-peach-yellow: #F7DDADff; /* สำหรับ navbar */
     --radius-xl2: 1.25rem;
-    --shadow-soft: 0 8px 28px rgba(0,0,0,.08);
-    --shadow-mint: 0 8px 24px rgba(84,190,140,.25);
+    --shadow-soft: 0 8px 28px rgba(0, 0, 0, .08);
+    --shadow-mint: 0 8px 24px rgba(84, 190, 140, .25);
 }
 
-html, body, #root { height: 100%; }
-body { margin: 0; min-height: 100vh; background: var(--color-white); color: var(--color-charcoal); }
+html, body, #root {
+    height: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--color-white);
+    color: var(--color-charcoal);
+}
 
 .btn {
     position: relative;
     padding: 0.75rem 1.5rem; /* smaller padding */
-    font-size: 0.9rem;       /* slightly smaller font size */
+    font-size: 0.9rem; /* slightly smaller font size */
     font-weight: 600;
     color: #fff;
     background: none;
@@ -59,9 +67,15 @@ body { margin: 0; min-height: 100vh; background: var(--color-white); color: var(
 }
 
 @keyframes particleFloat {
-    0% { transform: translate(var(--x), var(--y)) scale(0); }
-    50% { transform: translate(calc(var(--x) * -1), calc(var(--y) * -1)) scale(1); }
-    100% { transform: translate(var(--x), var(--y)) scale(0); }
+    0% {
+        transform: translate(var(--x), var(--y)) scale(0);
+    }
+    50% {
+        transform: translate(calc(var(--x) * -1), calc(var(--y) * -1)) scale(1);
+    }
+    100% {
+        transform: translate(var(--x), var(--y)) scale(0);
+    }
 }
 
 /* ---------- Utilities/Components ---------- */
@@ -74,6 +88,12 @@ body { margin: 0; min-height: 100vh; background: var(--color-white); color: var(
 @utility btn-danger {
     @apply inline-flex items-center justify-center px-4 py-2 rounded-xl bg-tangerine-red text-white hover:opacity-95 transition;
 }
-@utility heading { @apply text-charcoal font-semibold; }
-@utility muted { @apply text-charcoal/70; }
-@utility card { @apply bg-white border rounded-xl2 p-4 shadow-soft; }
+@utility heading {
+    @apply text-charcoal font-semibold;
+}
+@utility muted {
+    @apply text-charcoal/70;
+}
+@utility card {
+    @apply bg-white border rounded-xl2 p-4 shadow-soft;
+}

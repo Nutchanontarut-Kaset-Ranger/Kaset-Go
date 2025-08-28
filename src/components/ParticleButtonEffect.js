@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import {useEffect} from "react";
 
-export default function useParticleEffect(){
+export default function useParticleEffect() {
     useEffect(() => {
         const field = document.getElementById("particleField");
         if (!field) return;

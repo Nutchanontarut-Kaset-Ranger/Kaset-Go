@@ -43,7 +43,7 @@ export default function LoginPage() {
         setErr("");
         try {
             const ph = onlyDigits(phone);
-            if (ph.length < 9 || ph.length > 12) throw new Error("กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง");
+            if (ph.length !== 10) throw new Error("กรุณากรอกเบอร์โทรศัพท์ 10 หลักให้ถูกต้อง");
             const code = sendOTP(ph);
             setSent(true);
             setCooldown(60);
@@ -59,7 +59,7 @@ export default function LoginPage() {
         try {
             const ph = onlyDigits(phone);
             const code = onlyDigits(otp);
-            if (ph.length < 9 || ph.length > 12) throw new Error("กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง");
+            if (ph.length !== 10) throw new Error("กรุณากรอกเบอร์โทรศัพท์ 10 หลักให้ถูกต้อง");
             if (code.length !== 6) throw new Error("กรุณากรอกรหัส OTP 6 หลัก");
             const u = await login({phone: ph, otp: code});
             nav(`/${u.role}-dashboard`);
@@ -82,13 +82,14 @@ export default function LoginPage() {
                     <div>
                         <label className="block text-sm heading mb-1">เบอร์โทรศัพท์</label>
                         <input
+                            type="tel"
                             className="w-full px-3 py-2 rounded-xl border"
                             value={phone}
                             onChange={handlePhoneChange}
                             onKeyDown={allowDigitKeys}
                             inputMode="numeric"
-                            autoComplete="tel"
-                            pattern="\\d{9,12}"
+                            autoComplete="tel-national"
+                            pattern="[0-9]{10}"
                             maxLength={10}
                             placeholder="เช่น 0812345678"
                             required
@@ -104,7 +105,7 @@ export default function LoginPage() {
                                 onKeyDown={allowDigitKeys}
                                 inputMode="numeric"
                                 autoComplete="one-time-code"
-                                pattern="\\d{6}"
+                                pattern="[0-9]{6}"
                                 maxLength={6}
                                 placeholder="รหัส 6 หลัก"
                                 required
@@ -124,7 +125,7 @@ export default function LoginPage() {
                                 onClick={() => {
                                     try {
                                         const ph = onlyDigits(phone);
-                                        if (ph.length < 9 || ph.length > 12) throw new Error("กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง");
+                                        if (ph.length !== 10) throw new Error("กรุณากรอกเบอร์โทรศัพท์ 10 หลักให้ถูกต้อง");
                                         const code = sendOTP(ph);
                                         setCooldown(60);
                                         alert(`OTP (ทดสอบ): ${code}`);

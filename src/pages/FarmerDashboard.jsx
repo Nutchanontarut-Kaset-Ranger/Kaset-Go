@@ -1,12 +1,117 @@
+// kasetgo – FarmerDashboardV2.jsx
+// Minimalist farmer dashboard aligned to buyer dashboard UX (no SVG icons)
+// - text-first UI, clear actions, simple progress visuals (CSS only)
+// - accessible labels, keyboard-friendly flows
+// - no external charts; uses CSS conic-gradient for progress
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import Card from "../components/Card.jsx";
-import {useApp} from "../context/AppContext.jsx";
-import {useEffect, useMemo, useState} from "react";
-import {Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip} from "recharts";
-import {useNavigate} from "react-router-dom";
 import RatingModal from "../components/RatingModal.jsx";
+import StarRating from "../components/StarRating.jsx";
+import { useApp } from "../context/AppContext.jsx";
 
-export default function FarmerDashboard() {
+/* ---------------------------- Small utilities ---------------------------- */
+const cx = (...s) => s.filter(Boolean).join(" ");
+
+function useCountUpNumber(target = 0, duration = 600) {
+    const [val, setVal] = useState(0);
+    const start = useRef(0);
+
+    useEffect(() => {
+        // รีเซ็ตจุดเริ่มทุกครั้งที่ target/duration เปลี่ยน
+        start.current = 0;
+        setVal(0);
+
+        let raf = 0;
+        const tick = (ts) => {
+            if (!start.current) start.current = ts;
+            const p = Math.min(1, (ts - start.current) / duration);
+            setVal(Math.round(target * p));
+            if (p < 1) raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(raf);
+    }, [target, duration]);
+
+    return val;
+}
+
+const formatNumber = (n) => Number(n || 0).toLocaleString();
+const formatKg = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? `${Number(n).toLocaleString()} กก.` : "-");
+
+/* ---------------------------- Reusable UI bits ---------------------------- */
+const Pill = ({ tone = "neutral", children }) => {
+    const tones = {
+        neutral: "bg-black/5 text-charcoal/80 border-black/10",
+        good: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        warn: "bg-amber-50 text-amber-800 border-amber-200",
+        danger: "bg-rose-50 text-rose-700 border-rose-200",
+        mint: "bg-mint/15 text-avocado border-mint/30",
+    };
+    return <span className={cx("inline-flex items-center px-2 py-0.5 rounded-lg text-xs border", tones[tone])}>{children}</span>;
+};
+
+const Section = ({ title, subtitle, right, children }) => (
+    <Card className="p-4">
+        <div className="flex items-start md:items-center justify-between gap-3">
+            <div>
+                <div className="font-semibold">{title}</div>
+                {subtitle && <div className="text-sm text-charcoal/70 mt-0.5">{subtitle}</div>}
+            </div>
+            {right && <div className="shrink-0">{right}</div>}
+        </div>
+        <div className="mt-3">{children}</div>
+    </Card>
+);
+
+const Stat = ({ label, value, hint }) => (
+    <div className="rounded-2xl bg-white border border-black/10 p-4">
+        <div className="text-xs text-charcoal/60">{label}</div>
+        <div className="mt-1 text-2xl font-semibold">{value}</div>
+        {hint && <div className="mt-0.5 text-[12px] text-charcoal/60">{hint}</div>}
+    </div>
+);
+
+/** ProgressDonut – CSS conic-gradient ring (no SVG, no canvas) */
+const ProgressDonut = ({ value = 0, size = 140, ring = 12, color = "#54BE8C", bg = "#E5E7EB", label = "" }) => {
+    const pct = Math.max(0, Math.min(100, Math.round(value)));
+    const style = {
+        width: size,
+        height: size,
+        borderRadius: "9999px",
+        background: `conic-gradient(${color} ${pct * 3.6}deg, ${bg} 0)`,
+        display: "grid",
+        placeItems: "center",
+    };
+    return (
+        <div className="relative" aria-label={`${label ? label + " " : ""}${pct}%`}>
+            <div style={style} />
+            <div
+                className="absolute inset-0 m-auto bg-white rounded-full grid place-items-center"
+                style={{ width: size - ring * 2, height: size - ring * 2 }}
+            >
+                <div className="text-[12px] text-charcoal/60">{label}</div>
+                <div className="text-3xl font-extrabold text-avocado">{pct}%</div>
+            </div>
+        </div>
+    );
+};
+
+/* Simple Modal used here; independent from the previous file */
+const Modal = React.memo(function Modal({ open, onClose, children, maxWidth = "max-w-md", center = true }) {
+    if (!open) return null;
+    return (
+        <div className={`fixed inset-0 z-50 ${center ? "flex items-center justify-center" : "flex items-end md:items-center md:justify-center"}`}>
+            <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+            <div className={`relative z-10 w-[92vw] ${maxWidth} rounded-2xl bg-white shadow-2xl border border-black/10 p-4`}>{children}</div>
+        </div>
+    );
+});
+
+/* ---------------------------- Main component ---------------------------- */
+export default function FarmerDashboardV2() {
     const {
         user,
         db,
@@ -25,893 +130,895 @@ export default function FarmerDashboard() {
         rateBuyer,
         JOB_STATUS,
         setRatingModal,
-        // Verification helpers from AppContext
-        getVerificationStatus,
         submitVerification,
         updateVerification,
-        // Bank list for dropdown
         banks,
-        // Secure upload policies & validator from AppContext
         filePolicies,
-        validateUpload
+        validateUpload,
     } = useApp();
-    const fields = listFieldsByFarmer(user.id);
+
     const navigate = useNavigate();
 
-    // --- Verification (KYC) UI state ---
-    const [verifyOpen, setVerifyOpen] = useState(false);
-    const [verifyError, setVerifyError] = useState("");
-    const verifyStatus = user?.verified ?? 'unverified';
+    /* Data slices */
+    const fields = listFieldsByFarmer(user.id);
+    const myCompletedJobs = useMemo(
+        () => (db.jobs || []).filter((j) => j.farmerId === user.id && j.status === JOB_STATUS.COMPLETED),
+        [db.jobs, user.id, JOB_STATUS]
+    );
+    const totalIncome = useMemo(() => myCompletedJobs.reduce((sum, j) => sum + (j.price || 0), 0), [myCompletedJobs]);
 
-    function VerifyPill({status}) {
-        const map = {
-            verified: {text: 'ยืนยันแล้ว', cls: 'bg-mint/15 text-avocado border-mint/30'},
-            pending: {text: 'กำลังตรวจสอบ', cls: 'bg-yellow-100 text-yellow-800 border-yellow-200'},
-            unverified: {text: 'ยังไม่ยืนยัน', cls: 'bg-black/5 text-charcoal/70 border-black/10'},
-        };
-        const cur = map[status] || map.unverified;
-        return <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-lg text-xs border ${cur.cls}`}>{cur.text}</span>;
-    }
-
-    const jobByField = (fid) => db.jobs.find(j => j.fieldId === fid) || null;
-    const isLockedByJob = (fid) => {
-        const j = jobByField(fid);
-        if (!j) return false;
-        return [JOB_STATUS.WAIT_PICKUP_PROPOSAL, JOB_STATUS.WAIT_FARMER_CONFIRM, JOB_STATUS.SCHEDULED, JOB_STATUS.COMPLETED].includes(j.status);
-    };
-
-    const [filterStatus, setFilterStatus] = useState("CURRENT"); // CURRENT | COMPLETED | IN_PROGRESS
-    const [sortKey, setSortKey] = useState("RECENT"); // RECENT | NAME_ASC
-
-    const filteredFields = useMemo(() => {
-        const arr = [...fields];
-        const keep = arr.filter(f => {
-            const j = jobByField(f.id);
-            if (filterStatus === 'COMPLETED') return (f.status === 'COMPLETED') || (j?.status === JOB_STATUS.COMPLETED);
-            if (filterStatus === 'IN_PROGRESS') return j && [JOB_STATUS.WAIT_PICKUP_PROPOSAL, JOB_STATUS.WAIT_FARMER_CONFIRM, JOB_STATUS.SCHEDULED].includes(j.status);
-            if (filterStatus === 'CURRENT') return !((f.status === 'COMPLETED') || (j?.status === JOB_STATUS.COMPLETED));
-            return true;
-        });
-        if (sortKey === 'NAME_ASC') {
-            keep.sort((a, b) => (a.name || "").localeCompare(b.name || "", 'th-TH'));
-        } else {
-            // RECENT: try ts/updatedAt desc, fallback by id
-            keep.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-        }
-        return keep;
-    }, [fields, filterStatus, sortKey]);
-
-
-    const wallet = db.carbonWallet[user.id] || 0;
-
-    // Memoized farmer rating stats (average, count) from buyer ratings in jobs
     const ratingStats = useMemo(() => {
         const arr = (db.jobs || [])
-            .filter(j => j.farmerId === user.id && j.rating && j.rating.buyerToFarmer != null)
-            .map(j => Number(j.rating.buyerToFarmer) || 0);
-        const count = arr.length;
-        const avg = count ? arr.reduce((a, b) => a + b, 0) / count : 0;
-        return {avg, count};
+            .filter((j) => j.farmerId === user.id && j.rating && j.rating.buyerToFarmer != null)
+            .map((j) => Number(j.rating.buyerToFarmer) || 0);
+        return { count: arr.length, avg: arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0 };
     }, [db.jobs, user.id]);
 
-    // Quick stats for the profile card
-    const myCompletedJobs = useMemo(() => (db.jobs || []).filter(j => j.farmerId === user.id && j.status === JOB_STATUS.COMPLETED), [db.jobs, user.id]);
-    const totalIncome = useMemo(() => myCompletedJobs.reduce((sum, j) => sum + (j.price || 0), 0), [myCompletedJobs]);
-    const myFieldCount = fields.length;
+    const nextPickup = useMemo(() => {
+        const upcoming = (db.jobs || [])
+            .filter((j) => j.farmerId === user.id && j.pickup?.when && [JOB_STATUS.WAIT_FARMER_CONFIRM, JOB_STATUS.SCHEDULED].includes(j.status))
+            .sort((a, b) => (a.pickup.when || 0) - (b.pickup.when || 0));
+        return upcoming[0] || null;
+    }, [db.jobs, user.id, JOB_STATUS]);
 
+    /* KPI animation */
+    const kpiFields = useCountUpNumber(fields.length);
+    const kpiJobs = useCountUpNumber(myCompletedJobs.length);
+    const kpiIncome = useCountUpNumber(totalIncome);
+    /* --- Carbon totals across completed jobs (KPI card) --- */
+    const carbonTotals = useMemo(() => {
+        let credits = 0;
+        let valueTHB = 0;
 
-    const [range, setRange] = useState('monthly'); // 'daily' | 'weekly' | 'monthly' | 'yearly'
+        for (const j of myCompletedJobs) {
+            const c = j.carbon || {};
+            const total = Number(
+                (c && (c.totalCredits ?? c.totalCreditsGenerated)) ??
+                c?.results?.totalCreditsGenerated ?? 0
+            );
 
-    function getWeekNumber(d) {
-        const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-        const dayNum = date.getUTCDay() || 7;
-        date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-        const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-        return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
-    }
+            // เครดิตของเกษตรกร
+            const farmer = Number(c?.allocation?.farmer ?? (total > 0 ? Math.max(total - Number(c?.allocation?.buyer ?? 0), 0) : 0));
 
-    function formatLabel(date, granularity) {
-        const d = new Date(date);
-        if (granularity === 'daily') return d.toLocaleDateString('th-TH', {day: '2-digit', month: 'short'});
-        if (granularity === 'weekly') return `สัปดาห์ ${getWeekNumber(d)}`;
-        if (granularity === 'yearly') return d.getFullYear().toString();
-        return d.toLocaleDateString('th-TH', {month: 'short', year: '2-digit'}); // monthly
-    }
+            // ราคาต่อ tCO₂e (พยายามเดาจากหลายฟิลด์ ถ้าไม่มีให้ลอง grossRevenue/total)
+            const fin = c?.financials || {};
+            let unit = Number(c?.pricePerTCO2eTHB ?? fin?.unitPriceTHB ?? fin?.pricePerTCO2eTHB ?? 0);
+            if (!unit && total > 0 && Number.isFinite(fin?.grossRevenue)) {
+                unit = Number(fin.grossRevenue) / total;
+            }
 
-    const chartData = useMemo(() => {
-        if (!db || !user) return [];
-        const myFieldIds = db.fields.filter(f => f.farmerId === user.id).map(f => f.id);
-        const jobs = db.jobs.filter(
-            (j) => myFieldIds.includes(j.fieldId) && j.status === JOB_STATUS.COMPLETED
-        );
-        const buckets = new Map();
-        for (const j of jobs) {
-            const ts = j.updatedAt || j.createdAt || Date.now();
-            const key = formatLabel(ts, range);
-            buckets.set(key, (buckets.get(key) || 0) + (j.price || 0));
+            credits += farmer;
+            if (unit && farmer) valueTHB += farmer * unit;
         }
-        return Array.from(buckets.entries()).map(([label, amount]) => ({label, amount}));
-    }, [db.jobs, db.fields, user?.id, range]);
 
-    const [form, setForm] = useState({name: "", area: "", crop: "", province: ""});
-    // --- Input sanitization helpers ---
-    const sanitizeFieldName = (v) => (v || "").replace(/[^0-9A-Za-zก-๙\s]/g, "").slice(0, 80);
-    const sanitizeInt = (v) => (v || "").replace(/\D/g, "");
-    const [confirmOpen, setConfirmOpen] = useState(false);
-    const [confirmField, setConfirmField] = useState(null); // { id, name }
-    const [confirmText, setConfirmText] = useState("");
-    const canDelete = confirmText.trim() === "ลบ";
+        return { credits, valueTHB };
+    }, [myCompletedJobs]);
 
-    const [confirmAddOpen, setConfirmAddOpen] = useState(false);
-    const [addError, setAddError] = useState("");
-    const isValid = (
-        !!form.name.trim() &&
-        !!form.province.trim() &&
-        /^[0-9A-Za-zก-๙\s]+$/.test(form.name) &&
-        /^\d+$/.test(form.area) && Number(form.area) > 0 &&
-        /^\d+$/.test(form.crop) && Number(form.crop) >= 0
-    );
-    const [editOpen, setEditOpen] = useState(false);
-    const [editTarget, setEditTarget] = useState(null); // { id, name, area, crop, province }
-    const [editError, setEditError] = useState("");
+    const fmtCreditsShort = (x) => Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " tCO₂e";
+    const fmtTHB2 = (x) => Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " บาท";
 
-    // Animation state for confirm add modal
-    const [addAnim, setAddAnim] = useState(false);
+    /* Filters */
+    const [filterStatus, setFilterStatus] = useState("CURRENT"); // CURRENT | IN_PROGRESS | COMPLETED
+    const [sortKey, setSortKey] = useState("RECENT"); // RECENT | NAME_ASC
+
+    const jobByField = useCallback((fid) => db.jobs.find((j) => j.fieldId === fid) || null, [db.jobs]);
+
+    const filteredFields = useMemo(() => {
+        const keep = fields.filter((f) => {
+            const j = jobByField(f.id);
+            if (filterStatus === "COMPLETED") return f.status === "COMPLETED" || j?.status === JOB_STATUS.COMPLETED;
+            if (filterStatus === "IN_PROGRESS") return j && [JOB_STATUS.WAIT_PICKUP_PROPOSAL, JOB_STATUS.WAIT_FARMER_CONFIRM, JOB_STATUS.SCHEDULED].includes(j.status);
+            if (filterStatus === "CURRENT") return !(f.status === "COMPLETED" || j?.status === JOB_STATUS.COMPLETED);
+            return true;
+        });
+        if (sortKey === "NAME_ASC") keep.sort((a, b) => (a.name || "").localeCompare(b.name || "", "th-TH"));
+        else keep.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        return keep;
+    }, [fields, filterStatus, sortKey, JOB_STATUS, jobByField]);
+
+    /* Completed jobs ordering (desc) for selector */
+    const completedOrdered = useMemo(() => {
+        const myFieldIds = db.fields.filter((f) => f.farmerId === user.id).map((f) => f.id);
+        return (db.jobs || [])
+            .filter((j) => myFieldIds.includes(j.fieldId) && j.status === JOB_STATUS.COMPLETED)
+            .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    }, [db.jobs, db.fields, user.id, JOB_STATUS]);
+
+    const [selectedCompletedId, setSelectedCompletedId] = useState(completedOrdered[0]?.id || null);
+
     useEffect(() => {
-        if (confirmAddOpen) {
-            // ensure transition runs on mount
-            requestAnimationFrame(() => setAddAnim(true));
-        } else {
-            setAddAnim(false);
+        // keep selection in sync with data changes
+        if (!completedOrdered.length) {
+            setSelectedCompletedId(null);
+            return;
         }
-    }, [confirmAddOpen]);
+        if (!selectedCompletedId || !completedOrdered.find((j) => j.id === selectedCompletedId)) {
+            setSelectedCompletedId(completedOrdered[0].id);
+        }
+    }, [completedOrdered, selectedCompletedId]);
+
+    // pick the selected completed job (fallback to the latest one)
+    const selectedCompleted = useMemo(() => {
+        if (!completedOrdered.length) return null;
+        // if the chosen id is missing (e.g. HMR reload) fall back to the latest
+        return completedOrdered.find((j) => j.id === selectedCompletedId) || completedOrdered[0] || null;
+    }, [completedOrdered, selectedCompletedId]);
+
+    // ---- Carbon summary for pie chart (farmer vs buyer) ----
+    const carbon = selectedCompleted?.carbon || null;
+
+    const totalCredits = Number(
+        (carbon && (carbon.totalCredits ?? carbon.totalCreditsGenerated)) ??
+        carbon?.results?.totalCreditsGenerated ?? 0
+    );
+    const farmerCredits = Number(carbon?.allocation?.farmer ?? 0);
+    const buyerCredits  = Number(
+        carbon?.allocation?.buyer ?? (totalCredits > 0 ? Math.max(totalCredits - farmerCredits, 0) : 0)
+    );
+    const farmerPct = totalCredits > 0 ? (farmerCredits / totalCredits) * 100 : 0;
+
+    const dryWeightTons = Number(carbon?.dryWeightTons ?? 0);
+    const ch4kg = Number(carbon?.componentsKgCO2e?.CH4 ?? 0);
+    const n2okg = Number(carbon?.componentsKgCO2e?.N2O ?? 0);
+    const fin = carbon?.financials || null;
+
+    const fmtTCO2e = (x) =>
+        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 })} tCO₂e`;
+    const fmtTHB   = (x) =>
+        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`;
+    const fmtTons  = (x) =>
+        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ตันแห้ง`;
+
+    const carbonRatePct = useMemo(() => {
+        const r = Number(selectedCompleted?.carbonSaleRate);
+        return Number.isFinite(r) && r >= 0 && r <= 1 ? Math.round(r * 100) : 0;
+    }, [selectedCompleted]);
+
+    const fieldOf = useCallback((job) => (db.fields.find((x) => x.id === job?.fieldId) || {}), [db.fields]);
+
+    /* KYC */
+    const [verifyOpen, setVerifyOpen] = useState(false);
+    const [verifyError, setVerifyError] = useState("");
+    const verifyStatus = user?.verified ?? "unverified";
 
     const [kycForm, setKycForm] = useState({
-        idNumber: '',
-        bankName: '',
-        bankNumber: '',
-        address: '',
+        idNumber: "",
+        bankName: "",
+        bankNumber: "",
+        address: "",
         idCardFile: null,
         selfieFile: null,
         landDocFile: null,
     });
 
-    // --- Secure file input helper (uses central policies from AppContext) ---
-    function handleFileChange(e, key) { // key: 'idCard' | 'selfie' | 'landDoc'
-        const f = e.target.files?.[0] || null;
-        if (!f) {
-            setKycForm(prev => ({...prev, [`${key}File`]: null}));
-            return;
-        }
-        // Validate against central policy (defense-in-depth)
-        const res = typeof validateUpload === 'function' ? validateUpload(f, key) : {ok: true};
-        if (!res.ok) {
-            setVerifyError(res.reason || "ไฟล์ไม่ผ่านเงื่อนไขที่กำหนด");
-            // reset input to avoid keeping invalid file
-            e.target.value = "";
-            setKycForm(prev => ({...prev, [`${key}File`]: null}));
-            return;
-        }
-        setVerifyError("");
-        setKycForm(prev => ({...prev, [`${key}File`]: f}));
-    }
+    const handleFileChange = useCallback(
+        (e, key) => {
+            const f = e.target.files?.[0] || null;
+            if (!f) {
+                setKycForm((prev) => ({ ...prev, [`${key}File`]: null }));
+                return;
+            }
+            const res = typeof validateUpload === "function" ? validateUpload(f, key) : { ok: true };
+            if (!res.ok) {
+                setVerifyError(res.reason || "ไฟล์ไม่ผ่านเงื่อนไขที่กำหนด");
+                e.target.value = "";
+                setKycForm((prev) => ({ ...prev, [`${key}File`]: null }));
+                return;
+            }
+            setVerifyError("");
+            setKycForm((prev) => ({ ...prev, [`${key}File`]: f }));
+        },
+        [validateUpload]
+    );
 
-    function onAdd(e) {
-        e.preventDefault();
-        addField({farmerId: user.id, ...form});
-        setForm({name: "", area: "", crop: "", province: ""});
-    }
+    /* Add / Edit / Delete field */
+    const [form, setForm] = useState({ name: "", materialType: "", materialForm: "", weightKg: "" });
+    const isAddValid = !!form.materialType && !!form.materialForm && /^\d+$/.test(form.weightKg) && Number(form.weightKg) > 0;
 
-    function Stepper({status}) {
-        const steps = ["OFFERED", "WAIT_PICKUP_PROPOSAL", "WAIT_FARMER_CONFIRM", "SCHEDULED", "COMPLETED"];
-        const labels = {
-            OFFERED: "เสนอราคา",
-            WAIT_PICKUP_PROPOSAL: "รอนัดวัน",
-            WAIT_FARMER_CONFIRM: "รอยืนยัน",
-            SCHEDULED: "นัดรับแล้ว",
-            COMPLETED: "เสร็จสิ้น"
-        };
-        if (!status) {
-            return (
-                <div className="text-[11px] md:text-xs text-charcoal/60">เพิ่มแปลง</div>
-            );
-        }
-        const idx = steps.indexOf(status);
-        return (
-            <div className="flex items-center gap-1 text-[11px] md:text-xs">
-                {steps.map((s, i) => (
-                    <div key={s} className="flex items-center">
-              <span className={i <= idx ? "text-mint font-medium" : "text-charcoal/60"}>
-                {labels[s]}
-              </span>
-                        {i < steps.length - 1 && (
-                            <div
-                                className={`ml-1 w-8 md:w-10 border-t ${i < idx ? "border-mint/60" : "border-black/20"}`}/>
-                        )}
-                    </div>
-                ))}
-            </div>
-        );
-    }
+    const [editOpen, setEditOpen] = useState(false);
+    const [editTarget, setEditTarget] = useState(null);
+    const [editError, setEditError] = useState("");
 
-    function Offers({field}) {
-        const offers = listOffers(field.id).sort((a, b) => b.ts - a.ts);
-        if (!offers.length) return null;
-        return (
-            <div className="mt-3 border rounded-xl2 p-3">
-                <div className="heading mb-2">ข้อเสนอทั้งหมด</div>
-                <div className="space-y-2">
-                    {offers.map(o => {
-                        const buyer = db.users.find(u => u.id === o.buyerId);
-                        return (
-                            <div key={o.id} className="border rounded-lg p-3">
-                                <div className="grid grid-cols-[1fr,auto,auto] items-center gap-3">
-                                    {/* Left: buyer info */}
-                                    <div className="flex items-center gap-3">
-                                        <img src={buyer.avatar} className="h-8 w-8 rounded-full"/>
-                                        <div className="flex flex-col">
-                                            <div className="flex items-center gap-2 text-sm">
-                                                <span className="font-medium">{buyer.name}</span>
-                                                <VerifyPill status={buyer?.verified ?? 'unverified'}/>
-                                            </div>
-                                            {(() => {
-                                                const ratedJobs = (db.jobs || []).filter(j => j.buyerId === buyer.id && j.rating && j.rating.farmerToBuyer != null);
-                                                const count = ratedJobs.length;
-                                                const avg = count ? ratedJobs.reduce((a, j) => a + Number(j.rating.farmerToBuyer || 0), 0) / count : 0;
-                                                return (
-                                                    <div
-                                                        className="mt-0.5 text-[12px] text-charcoal/70 flex items-center gap-1">
-                                                        {count > 0 ? (
-                                                            <>
-                                                                <StarRating value={avg}/>
-                                                                <span>({count} รีวิว)</span>
-                                                            </>
-                                                        ) : (
-                                                            <span>ยังไม่มีคะแนน</span>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })()}
-                                        </div>
-                                    </div>
+    const startEdit = (f) => {
+        setEditError("");
+        setEditTarget({
+            id: f.id,
+            materialType: f.materialType || "",
+            materialForm: f.materialForm || "",
+            weightKg: String(f.weightKg || ""),
+            area: String(f.area ?? ""),
+            crop: f.crop || "",
+            province: f.province || "",
+        });
+        setEditOpen(true);
+    };
 
-                                    {/* Middle: price column */}
-                                    <div className="text-right text-base font-semibold text-avocado">
-                                        {o.price.toLocaleString()} บาท
-                                    </div>
+    const [confirmDelete, setConfirmDelete] = useState({ open: false, field: null, text: "" });
+    const canDelete = confirmDelete.text.trim() === "ลบ";
 
-                                    {/* Right: actions */}
-                                    <div className="flex gap-2 justify-self-end">
-                                        <button className="btn-secondary px-2.5 py-1.5 text-sm" onClick={() => {
-                                            findOrCreateChat(buyer.id);
-                                            openChat();
-                                        }}>คุยกับผู้รับซื้อ
-                                        </button>
-                                        <button className="btn-primary px-2.5 py-1.5 text-sm"
-                                                onClick={() => confirmOffer(field.id, o.id)}>ยืนยันข้อเสนอ
-                                        </button>
-                                        <button className="btn-danger px-2.5 py-1.5 text-sm"
-                                                onClick={() => rejectOffer(o.id)}>ยกเลิกข้อเสนอ
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
-        );
-    }
+    /* Helpers */
+    const displayLocation = useCallback(
+        (field) => {
+            const upv = (user?.province || "").trim();
+            const udt = (user?.district || "").trim();
+            const fpv = (field?.province || "").trim();
+            const parts = [];
+            if (upv) parts.push(upv);
+            if (udt) parts.push(udt);
+            if (!parts.length && fpv) parts.push(fpv);
+            return parts.join(" • ") || "-";
+        },
+        [user?.province, user?.district]
+    );
+    const sanitizeInt = (v) => (v || "").replace(/\D/g, "");
+    const isLockedByJob = useCallback(
+        (fid) => {
+            const j = jobByField(fid);
+            if (!j) return false;
+            return [JOB_STATUS.WAIT_PICKUP_PROPOSAL, JOB_STATUS.WAIT_FARMER_CONFIRM, JOB_STATUS.SCHEDULED, JOB_STATUS.COMPLETED].includes(j.status);
+        },
+        [JOB_STATUS, jobByField]
+    );
 
+    /* ---------------------------- Render ---------------------------- */
     return (
-        <DashboardLayout title="หน้าแรก">
-            {verifyStatus !== 'verified' && (
-                <div
-                    className="mb-4 rounded-xl2 border border-tangerine-red/30 bg-tangerine-red/10 px-4 py-3 flex items-center justify-between">
-                    <div className="text-sm">
-                        <span className="font-medium text-tangerine-red">ยืนยันตัวตน</span>
-                        <span
-                            className="ml-2 text-charcoal/70">เพื่อเพิ่มความน่าเชื่อถือและปลดล็อกสิทธิ์เต็มรูปแบบ</span>
+        <DashboardLayout title="">
+            {/* Sticky verification CTA — back to RED */}
+            {verifyStatus !== "verified" && (
+                <div className="sticky top-0 z-30 -mx-3 md:-mx-6 px-3 md:px-6 pt-3 bg-gradient-to-r from-rose-100 via-white to-rose-100 backdrop-blur border-b border-rose-200">
+                    <div className="flex items-start md:items-center gap-3 py-3">
+                        <div className="min-w-0">
+                            <div className="font-semibold text-rose-800">ยืนยันตัวตนเพื่อใช้งานได้เต็มรูปแบบ</div>
+                            <div className="text-sm text-charcoal/70">เพิ่มความน่าเชื่อถือ • รับข้อเสนอมากขึ้น • โอนเงินไว</div>
+                        </div>
+                        <div className="ml-auto">
+                            <button className="btn-danger px-4 py-2 text-sm" onClick={() => setVerifyOpen(true)}>
+                                เริ่มยืนยัน
+                            </button>
+                        </div>
                     </div>
-                    <button
-                        className="btn-primary px-3 py-1.5 text-sm"
-                        onClick={() => setVerifyOpen(true)}
-                    >
-                        {verifyStatus === 'pending' ? 'ดู/อัปเดตเอกสาร' : 'เริ่มยืนยัน'}
-                    </button>
                 </div>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-                {/* โปรไฟล์ */}
-                <Card className="md:col-span-3">
-                    <div className="grid grid-cols-[auto,1fr,auto] items-center gap-4">
-                        {/* Avatar */}
-                        <img src={user.avatar} alt="avatar" className="h-14 w-14 rounded-full object-cover"/>
 
-                        {/* Middle: name, verify, rating, chips */}
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <div className="heading truncate">สวัสดี, {user.name}</div>
-                                <VerifyPill status={verifyStatus}/>
-                            </div>
-                            <div
-                                className="text-xs text-charcoal/60 mt-0.5">{new Date().toLocaleDateString('th-TH')}</div>
+            {/* Profile strip */}
+            <Card className="mt-3 p-4">
+                <div className="flex items-center gap-4">
+                    <img src={user.avatar} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-white shadow" />
+                    <div className="min-w-0">
+                        <div className="text-xs text-charcoal/60">{new Date().toLocaleDateString("th-TH")}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <div className="text-lg font-semibold truncate">{user.name || "เกษตรกร"}</div>
+                            <Pill tone={verifyStatus === "verified" ? "mint" : verifyStatus === "pending" ? "warn" : "neutral"}>
+                                {verifyStatus === "verified" ? "ยืนยันแล้ว" : verifyStatus === "pending" ? "กำลังตรวจสอบ" : "ยังไม่ยืนยัน"}
+                            </Pill>
+                            {/* CHANGED: rating display -> stars like buyer dashboard */}
+                            {ratingStats.count > 0 && (
+                                <StarRating value={Number(ratingStats.avg) || 0} count={ratingStats.count} size="sm" />
+                            )}
+                        </div>
+                        <div className="text-sm text-charcoal/70 mt-0.5 truncate">
+                            {user?.province || "-"} • {user?.district || "-"}
+                        </div>
+                    </div>
+                    <div className="ml-auto flex gap-2">
+                        <button className="btn-secondary px-3 py-2 text-sm" onClick={() => setProfileModal(true)}>
+                            โปรไฟล์
+                        </button>
+                        <button className="btn-primary px-3 py-2 text-sm" onClick={() => navigate("/carbon-credits")}>
+                            คาร์บอนเครดิต
+                        </button>
+                    </div>
+                </div>
+            </Card>
 
-                            {/* Rating */}
-                            <div className="mt-1">
-                                {ratingStats.count > 0 ? (
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <StarRating value={ratingStats.avg}/>
-                                        <span className="text-charcoal/60">({ratingStats.count} รีวิว)</span>
+            {/* KPIs */}
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <Stat label="แปลงทั้งหมด" value={`${formatNumber(kpiFields)} แปลง`} />
+                <Stat label="งานเสร็จ" value={`${formatNumber(kpiJobs)} งาน`} />
+                <Stat label="รายได้รวม" value={`${formatNumber(kpiIncome)} บาท`} />
+
+                {/* ใหม่: คาร์บอนเครดิตรวมของเกษตรกร */}
+                <Stat
+                    label="คาร์บอนเครดิตรวม"
+                    value={fmtCreditsShort(carbonTotals.credits)}
+                    hint={carbonTotals.valueTHB > 0 ? `≈ ${fmtTHB2(carbonTotals.valueTHB)}` : "-"}
+                />
+            </div>
+
+            {/* Carbon credit snapshot + Next pickup — desktop friendly widths */}
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div className="md:col-span-7">
+                    <Section
+                        title="สรุปคาร์บอนเครดิต"
+                        subtitle="งานล่าสุดที่เสร็จสิ้น"
+                        right={completedOrdered.length > 0 ? (
+                            <select
+                                className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                                aria-label="เลือกงานที่เสร็จสิ้น"
+                                value={selectedCompletedId || completedOrdered[0]?.id || ""}
+                                onChange={(e) => setSelectedCompletedId(e.target.value)}
+                            >
+                                {completedOrdered.map((j) => {
+                                    const f = fieldOf(j);
+                                    const d = new Date(j.updatedAt || j.createdAt || Date.now()).toLocaleDateString("th-TH");
+                                    const label = `${d} • ${f.materialType || f.crop || "ไม่ระบุ"} • ${formatKg(f.weightKg)}`;
+                                    return <option key={j.id} value={j.id}>{label}</option>;
+                                })}
+                            </select>
+                        ) : null}
+                    >
+                        {selectedCompleted ? (() => {
+                            const carbon = selectedCompleted?.carbon || null;
+                            const totalCredits = Number(
+                                (carbon && (carbon.totalCredits ?? carbon.totalCreditsGenerated)) ??
+                                carbon?.results?.totalCreditsGenerated ?? 0
+                            );
+                            const farmerCredits = Number(carbon?.allocation?.farmer ?? 0);
+                            const farmerPct = totalCredits > 0 ? (farmerCredits / totalCredits) * 100 : 0;
+                            const dryWeightTons = Number(carbon?.dryWeightTons ?? 0);
+                            const ch4kg = Number(carbon?.componentsKgCO2e?.CH4 ?? 0);
+                            const n2okg = Number(carbon?.componentsKgCO2e?.N2O ?? 0);
+
+                            const fmtTCO2e = (x) => `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 })} tCO₂e`;
+                            const fmtTons  = (x) => `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ตันแห้ง`;
+
+                            return carbon && totalCredits > 0 ? (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div className="flex items-center justify-center">
+                                        <ProgressDonut value={farmerPct} label="ส่วนของเกษตรกร" />
                                     </div>
-                                ) : (
-                                    <div className="text-xs text-charcoal/60">ยังไม่มีคะแนน</div>
+                                    <div className="grid gap-2 content-center text-sm">
+                                        <div><span className="text-charcoal/60">ประเภท:</span> {fieldOf(selectedCompleted).materialType || "ไม่ระบุ"}</div>
+                                        <div><span className="text-charcoal/60">รูปแบบ:</span> {fieldOf(selectedCompleted).materialForm || "ไม่ระบุ"}</div>
+                                        <div>
+                                            <span className="text-charcoal/60">น้ำหนักสด:</span> {formatKg(fieldOf(selectedCompleted).weightKg)}
+                                            {dryWeightTons ? <span className="text-charcoal/60"> • แห้ง: {fmtTons(dryWeightTons)}</span> : null}
+                                        </div>
+
+                                        <hr className="my-1 border-black/10" />
+
+
+
+                                        {/* แสดงเฉพาะของเกษตรกร */}
+                                        <div className="rounded-lg bg-mint/10 px-2 py-1">
+                                            <div className="text-charcoal/60 text-[12px]">ของเกษตรกร</div>
+                                            <div className="font-medium text-avocado">
+                                                {fmtTCO2e(farmerCredits)} ({farmerPct.toFixed(1)}%)
+                                            </div>
+                                        </div>
+
+                                        {(ch4kg || n2okg) ? (
+                                            <div className="text-[12px] text-charcoal/60">
+                                                CH₄: {(ch4kg/1000).toFixed(3)} tCO₂e • N₂O: {(n2okg/1000).toFixed(3)} tCO₂e
+                                            </div>
+                                        ) : null}
+
+                                        <div className="text-[12px] text-charcoal/60">
+                                            * ข้อมูลนี้จากการคำนวณ T-VER ใน <code>job.carbon</code>
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="text-charcoal/70">
+                                    งานนี้ยังไม่มีผลคำนวณคาร์บอนเครดิต หรือเครดิตรวมเป็น 0 — เมื่อระบบปิดงานพร้อมข้อมูลครบถ้วน จะสรุปให้ที่นี่
+                                </div>
+                            );
+                        })() : (
+                            <div className="text-charcoal/70">ยังไม่มีข้อมูลคาร์บอนเครดิต — เมื่อมีงานเสร็จจะสรุปให้ที่นี่</div>
+                        )}
+                    </Section>
+                </div>
+
+                <div className="md:col-span-5">
+                    <Section
+                        title="กำหนดการรับชีวมวล"
+                        subtitle="งานถัดไป"
+                        right={nextPickup && <Pill tone={nextPickup.pickup?.confirmedByFarmer ? "mint" : "warn"}>{nextPickup.pickup?.confirmedByFarmer ? "ยืนยันแล้ว" : "รอยืนยัน"}</Pill>}
+                    >
+                        {nextPickup ? (
+                            <div className="text-sm grid gap-2">
+                                <div><span className="text-charcoal/60">วันเวลา:</span> {new Date(nextPickup.pickup.when).toLocaleString("th-TH")}</div>
+                                <div><span className="text-charcoal/60">แปลง:</span> {displayLocation(db.fields.find((f) => f.id === nextPickup.fieldId))}</div>
+                                {!nextPickup.pickup?.confirmedByFarmer && (
+                                    <button className="btn-primary px-3 py-2 w-fit" onClick={() => farmerConfirmPickup({ jobId: nextPickup.id })}>
+                                        ยืนยันนัดรับ
+                                    </button>
                                 )}
                             </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex flex-col gap-2 justify-self-end">
-                            <button className="btn-secondary px-2 py-1 text-xs"
-                                    onClick={() => setProfileModal(true)}>แก้ไขโปรไฟล์
-                            </button>
-                            <button className="btn-primary px-2 py-1 text-xs"
-                                    onClick={() => navigate('/carbon-credits')}>ประวัติ
-                            </button>
-                        </div>
-                    </div>
-                </Card>
-
-                {/* กราฟรายได้ของเกษตรกร */}
-
-                {/* กราฟรายได้ของเกษตรกร */}
-                <Card className="md:col-span-2">
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="heading">รายได้ของเกษตรกร</div>
-                        <div className="flex items-center gap-2 text-sm">
-                            <select
-                                className="px-2 py-1 rounded-lg border"
-                                value={range}
-                                onChange={e => setRange(e.target.value)}
-                            >
-                                <option value="daily">รายวัน</option>
-                                <option value="weekly">รายสัปดาห์</option>
-                                <option value="monthly">รายเดือน</option>
-                                <option value="yearly">รายปี</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="h-64">
-                        {chartData.length === 0 ? (
-                            <div className="h-full flex flex-col items-center justify-center text-center">
-                                <div className="text-charcoal/70 mb-3">คุณยังไม่มีรายได้จากการค้าขาย</div>
-                                <button
-                                    className="btn-primary px-3 py-2 text-sm"
-                                    onClick={() => {
-                                        const el = document.getElementById('add-field-form');
-                                        if (el) el.scrollIntoView({behavior: 'smooth', block: 'center'});
-                                    }}
-                                >
-                                    + เพิ่มแปลงใหม่
-                                </button>
-                            </div>
                         ) : (
-                            <ResponsiveContainer>
-                                <PieChart>
-                                    <Pie dataKey="amount" data={chartData} nameKey="label" outerRadius={90} label>
-                                        {chartData.map((_, idx) => (
-                                            <Cell key={idx}
-                                                  fill={["#54BE8C", "#3EA676", "#2F8F64", "#7AD4B0", "#97E0C3", "#1F6F4D"][idx % 6]}/>
-                                        ))}
-                                    </Pie>
-                                    <Tooltip/>
-                                    <Legend/>
-                                </PieChart>
-                            </ResponsiveContainer>
+                            <div className="text-charcoal/70 text-sm">ยังไม่มีนัดหมาย</div>
                         )}
-                    </div>
-                </Card>
-
-                {/* แปลง + ขั้นตอน + ข้อเสนอ */}
-                <Card className="md:col-span-5">
-                    {/* Header / Toolbar */}
-                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                        <div>
-                            <div className="heading">แปลงของฉัน</div>
-                            <div className="mt-1 inline-flex items-center gap-2 text-sm text-charcoal/70">
-                                รวมทั้งหมด <span
-                                className="inline-flex items-center justify-center h-6 min-w-6 px-2 rounded-full bg-black/5 text-charcoal/80">{filteredFields.length}</span> แปลง
-                            </div>
-                        </div>
-
-                        {/* Segmented filter + sort */}
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex rounded-xl border border-black/10 p-0.5 bg-white">
-                                <button
-                                    onClick={() => setFilterStatus('CURRENT')}
-                                    className={`px-3 py-1.5 text-sm rounded-lg transition ${filterStatus === 'CURRENT' ? 'bg-mint/15 text-avocado font-medium' : 'text-charcoal/70 hover:bg-black/5'}`}
-                                >แปลงปัจจุบัน
-                                </button>
-                                <button
-                                    onClick={() => setFilterStatus('IN_PROGRESS')}
-                                    className={`px-3 py-1.5 text-sm rounded-lg transition ${filterStatus === 'IN_PROGRESS' ? 'bg-mint/15 text-avocado font-medium' : 'text-charcoal/70 hover:bg-black/5'}`}
-                                >กำลังดำเนินการ
-                                </button>
-                                <button
-                                    onClick={() => setFilterStatus('COMPLETED')}
-                                    className={`px-3 py-1.5 text-sm rounded-lg transition ${filterStatus === 'COMPLETED' ? 'bg-mint/15 text-avocado font-medium' : 'text-charcoal/70 hover:bg-black/5'}`}
-                                >งานที่สำเร็จแล้ว
-                                </button>
-                            </div>
-
-                            <select
-                                value={sortKey}
-                                onChange={(e) => setSortKey(e.target.value)}
-                                className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm"
-                                aria-label="เรียงลำดับ"
-                            >
-                                <option value="RECENT">ล่าสุดก่อน</option>
-                                <option value="NAME_ASC">เรียงรายชื่อจาก ก-ฮ</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    {/* Field list */}
-                    <div className="mt-4 space-y-3">
-                        {filteredFields.map(f => (
-                            <Card key={f.id} className="p-3">
-                                <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                                    {/* Left : title + meta */}
-                                    <div>
-                                        <div className="font-medium text-charcoal text-base">แปลง
-                                            : {f.name} • {user?.name || '-'} • {f.province}</div>
-                                        <div className="mt-1 flex items-center gap-2 text-sm text-charcoal/70">
-                                            <span
-                                                className="inline-flex items-center px-2 py-0.5 rounded-lg bg-black/5">พื้นที่ {f.area} ไร่</span>
-                                            {f.crop && <span
-                                                className="inline-flex items-center px-2 py-0.5 rounded-lg bg-black/5">ชีวมวล {f.crop} ตัน</span>}
-                                        </div>
-                                        <div className="mt-2"><Stepper
-                                            status={(db.jobs.find(j => j.fieldId === f.id) || null)?.status}/></div>
-                                    </div>
-
-                                    {/* Right : actions */}
-                                    <div className="flex items-center gap-2 self-start">
-                                        <button
-                                            disabled={isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED'}
-                                            className={`px-3 py-1.5 text-sm rounded-xl border ${(isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED') ? 'border-gray-300 text-gray-400 cursor-not-allowed opacity-50' : 'border-black/10 text-charcoal hover:bg-black/5'}`}
-                                            onClick={() => {
-                                                if (isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED') return;
-                                                setEditError("");
-                                                setEditTarget({
-                                                    id: f.id,
-                                                    name: f.name,
-                                                    area: String(f.area ?? ''),
-                                                    crop: f.crop || '',
-                                                    province: f.province || ''
-                                                });
-                                                setEditOpen(true);
-                                            }}
-                                            title={isLockedByJob(f.id) || f.status === 'LOCKED' ? 'ไม่สามารถแก้ไขหลังยืนยันข้อเสนอแล้ว' : (f.status === 'COMPLETED' ? 'ไม่สามารถแก้ไขงานที่เสร็จสิ้นแล้ว' : 'แก้ไขแปลงนี้')}
-                                        >แก้ไขแปลง
-                                        </button>
-
-                                        <button
-                                            disabled={isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED'}
-                                            className={`px-3 py-1.5 text-sm rounded-xl border ${(isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED') ? 'border-gray-300 text-gray-400 cursor-not-allowed opacity-50' : 'border-tangerine-red text-tangerine-red hover:bg-tangerine-red/10'}`}
-                                            onClick={() => {
-                                                if (isLockedByJob(f.id) || f.status === 'COMPLETED' || f.status === 'LOCKED') return;
-                                                setConfirmField({id: f.id, name: f.name});
-                                                setConfirmText("");
-                                                setConfirmOpen(true);
-                                            }}
-                                            title={isLockedByJob(f.id) || f.status === 'LOCKED' ? 'ไม่สามารถลบหลังยืนยันข้อเสนอแล้ว' : (f.status === 'COMPLETED' ? 'ไม่สามารถลบงานที่เสร็จสิ้นแล้ว' : 'ลบแปลงนี้')}
-                                        >ลบ
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Offers remain the same */}
-                                {(() => {
-                                    const j = db.jobs.find(j => j.fieldId === f.id) || null;
-                                    return (
-                                        <>
-                                            {!j && f.status === 'OFFERED' && <Offers field={f}/>}
-                                            {j?.pickup?.when && (
-                                                <div
-                                                    className="mt-2 text-xs text-charcoal/70">นัดรับชีวมวล: {new Date(j.pickup.when).toLocaleString('th-TH')} {j.pickup.confirmedByFarmer ? '• ยืนยันแล้ว' : '• รอการยืนยัน'}</div>
-                                            )}
-                                            {j?.status === JOB_STATUS.WAIT_FARMER_CONFIRM && (
-                                                <div className="mt-2">
-                                                    <button className="btn-primary px-2.5 py-1.5 text-sm"
-                                                            onClick={() => farmerConfirmPickup({jobId: j.id})}>ยืนยันนัดรับชีวมวล
-                                                    </button>
-                                                </div>
-                                            )}
-                                            {j?.status === JOB_STATUS.COMPLETED && (
-                                                <div className="mt-2">
-                                                    {j.rating && j.rating.farmerToBuyer != null ? (
-                                                        <div className="flex items-center gap-2 text-xs"><span
-                                                            className="muted">ให้คะแนนแล้ว:</span><StarRating
-                                                            value={Number(j.rating.farmerToBuyer) || 0}/></div>
-                                                    ) : (
-                                                        <button
-                                                            className="btn-primary px-2.5 py-1.5 text-sm"
-                                                            onClick={() => {
-                                                                setRatingModal({
-                                                                    title: 'ให้คะแนนผู้รับซื้อ',
-                                                                    subtitle: 'คลิกเลือกจำนวนดาวเพื่อให้คะแนน',
-                                                                    initialScore: 5,
-                                                                    onSave: (score) => rateBuyer({jobId: j.id, score}),
-                                                                });
-                                                            }}
-                                                        >ให้คะแนนผู้รับซื้อ</button>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </>
-                                    );
-                                })()}
-                            </Card>
-                        ))}
-
-                        {!fields.length && (
-                            <div className="text-charcoal/70">ยังไม่มีแปลง</div>
-                        )}
-                    </div>
-
-                    {/* Add Field Form - balanced center */}
-                    <div className="mt-6">
-                        <form id="add-field-form" onSubmit={(e) => e.preventDefault()}
-                              className="mx-auto w-full max-w-3xl grid md:grid-cols-5 gap-2 items-end">
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-2.5 py-2 text-sm rounded-xl border"
-                                    placeholder="ชื่อแปลง"
-                                    value={form.name}
-                                    onChange={e => setForm({...form, name: sanitizeFieldName(e.target.value)})}
-                                />
-                            </div>
-                            <select className="px-2.5 py-2 text-sm rounded-xl border" value={form.province}
-                                    onChange={e => setForm({...form, province: e.target.value})}>
-                                <option value="">เลือกจังหวัด</option>
-                                {provinces().map(p => <option key={p} value={p}>{p}</option>)}
-                            </select>
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-2.5 py-2 text-sm rounded-xl border"
-                                    placeholder="พื้นที่ (ไร่)"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={form.area}
-                                    onChange={e => setForm({...form, area: sanitizeInt(e.target.value)})}
-                                />
-                            </div>
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-2.5 py-2 text-sm rounded-xl border"
-                                    placeholder="ชีวมวล (ตัน)"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={form.crop}
-                                    onChange={e => setForm({...form, crop: sanitizeInt(e.target.value)})}
-                                />
-                            </div>
-                            <button
-                                type="button"
-                                className={`btn-primary w-full md:w-auto px-3 py-2 text-sm ${!isValid ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                disabled={!isValid}
-                                onClick={() => setConfirmAddOpen(true)}
-                            >+ เพิ่มแปลงใหม่
-                            </button>
-                        </form>
-                    </div>
-                </Card>
+                    </Section>
+                </div>
             </div>
-            {confirmOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center">
-                    {/* Backdrop */}
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setConfirmOpen(false)}/>
 
-                    {/* Modal Card */}
-                    <div
-                        className="relative z-10 w-[90vw] max-w-sm rounded-2xl bg-white shadow-xl border border-black/10 p-4">
-                        <div className="heading mb-2">ยืนยันการลบแปลง</div>
-                        <p className="text-sm text-charcoal/70">พิมพ์ <b
-                            className="text-tangerine-red">ลบ</b> เพื่อยืนยันการลบแปลง “{confirmField?.name}”
-                            การกระทำนี้ไม่สามารถย้อนคืนได้</p>
-
-                        <input
-                            autoFocus
-                            value={confirmText}
-                            onChange={(e) => setConfirmText(e.target.value)}
-                            placeholder="พิมพ์คำว่า ลบ"
-                            className="mt-3 w-full px-3 py-2 rounded-xl border border-black/10 focus:outline-none focus:ring-2 focus:ring-mint/60"
-                        />
-
-                        <div className="mt-4 flex items-center justify-end gap-2">
-                            <button className="btn-secondary" onClick={() => setConfirmOpen(false)}>ยกเลิก</button>
-                            <button
-                                className={`btn-danger ${!canDelete ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                disabled={!canDelete}
-                                onClick={() => {
-                                    if (!confirmField) return;
-                                    removeField(confirmField.id);
-                                    setConfirmOpen(false);
-                                }}
-                            >ลบแปลง
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {confirmAddOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center">
-                    {/* Backdrop with fade-in */}
-                    <div
-                        className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${addAnim ? 'opacity-100' : 'opacity-0'}`}
-                        onClick={() => setConfirmAddOpen(false)}
-                    />
-                    {/* Panel with scale/translate/opacity animation */}
-                    <div
-                        className={`relative z-10 w-[90vw] max-w-md rounded-2xl bg-white shadow-xl border border-black/10 p-4 transform transition-all duration-200 ease-out ${addAnim ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'}`}
-                    >
-                        <div className="heading mb-2">ยืนยันการเพิ่มแปลง</div>
-                        <p className="text-sm text-charcoal/70">ตรวจสอบข้อมูลให้ถูกต้องก่อนบันทึก</p>
-                        <div className="mt-3 grid gap-2 text-sm">
-                            <div><span className="muted">ชื่อแปลง:</span> {form.name || "-"}</div>
-                            <div><span className="muted">พื้นที่ (ไร่):</span> {form.area || "-"}</div>
-                            <div><span className="muted">พืช/ชีวมวล:</span> {form.crop || "-"}</div>
-                            <div><span className="muted">จังหวัด:</span> {form.province || "-"}</div>
-                        </div>
-                        {addError && <div className="mt-3 text-tangerine-red text-sm">{addError}</div>}
-                        <div className="mt-4 flex items-center justify-end gap-2">
-                            <button className="btn-secondary" onClick={() => setConfirmAddOpen(false)}>ยกเลิก</button>
-                            <button
-                                className="btn-primary"
-                                onClick={() => {
-                                    setAddError("");
-                                    try {
-                                        addField({
-                                            farmerId: user.id,
-                                            name: form.name,
-                                            area: Number(form.area),
-                                            crop: String(form.crop),
-                                            province: form.province
-                                        });
-                                        setConfirmAddOpen(false);
-                                        setForm({name: "", area: "", crop: "", province: ""});
-                                    } catch (e) {
-                                        setAddError(e.message || "เพิ่มแปลงไม่สำเร็จ");
-                                    }
-                                }}
-                            >ยืนยันเพิ่ม
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {editOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setEditOpen(false)}/>
-                    <div
-                        className="relative z-10 w-[90vw] max-w-md rounded-2xl bg-white shadow-xl border border-black/10 p-4">
-                        <div className="heading mb-2">แก้ไขแปลง</div>
-                        <div className="grid gap-2">
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-3 py-2 rounded-xl border border-black/10"
-                                    placeholder="ชื่อแปลง"
-                                    value={editTarget?.name || ''}
-                                    onChange={e => setEditTarget(t => ({
-                                        ...t,
-                                        name: sanitizeFieldName(e.target.value)
-                                    }))}
-                                />
-                                <div className="text-[11px] text-charcoal/60">ชื่อแปลง: ใส่ได้เฉพาะตัวอักษร/ตัวเลข
-                                    ห้ามอักขระพิเศษ
-                                </div>
-                            </div>
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-3 py-2 rounded-xl border border-black/10"
-                                    placeholder="พื้นที่ (ไร่)"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={editTarget?.area || ''}
-                                    onChange={e => setEditTarget(t => ({...t, area: sanitizeInt(e.target.value)}))}
-                                />
-                                <div className="text-[11px] text-charcoal/60">ใส่เฉพาะตัวเลข</div>
-                            </div>
-                            <div className="flex flex-col">
-                                <input
-                                    className="px-3 py-2 rounded-xl border border-black/10"
-                                    placeholder="พืช/ชีวมวล"
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={editTarget?.crop || ''}
-                                    onChange={e => setEditTarget(t => ({...t, crop: sanitizeInt(e.target.value)}))}
-                                />
-                                <div className="text-[11px] text-charcoal/60">ใส่เฉพาะตัวเลข (ตัน)</div>
-                            </div>
-                            <select
-                                className="px-3 py-2 rounded-xl border border-black/10"
-                                value={editTarget?.province || ''}
-                                onChange={e => setEditTarget(t => ({...t, province: e.target.value}))}
-                            >
-                                <option value="">เลือกจังหวัด</option>
-                                {provinces().map(p => <option key={p} value={p}>{p}</option>)}
-                            </select>
-                        </div>
-                        {editError && <div className="mt-3 text-tangerine-red text-sm">{editError}</div>}
-                        <div className="mt-4 flex items-center justify-end gap-2">
-                            <button className="btn-secondary" onClick={() => setEditOpen(false)}>ยกเลิก</button>
-                            <button
-                                className="btn-primary"
-                                onClick={() => {
-                                    setEditError('');
-                                    const draft = editTarget || {};
-                                    const ok = (
-                                        (draft.name || '').trim() &&
-                                        (draft.province || '').trim() &&
-                                        /^[0-9A-Za-zก-๙\s]+$/.test(draft.name || '') &&
-                                        /^\d+$/.test(String(draft.area || '')) && Number(draft.area) > 0 &&
-                                        /^\d+$/.test(String(draft.crop || ''))
-                                    );
-                                    if (!ok) {
-                                        setEditError('กรุณากรอกข้อมูลให้ครบและข้อมูลต้องถูกต้อง');
-                                        return;
-                                    }
-                                    if (typeof updateField === 'function') {
-                                        try {
-                                            updateField(draft.id, {
-                                                name: draft.name,
-                                                area: Number(draft.area),
-                                                crop: String(draft.crop),
-                                                province: draft.province,
-                                            });
-                                            setEditOpen(false);
-                                        } catch (e) {
-                                            setEditError(e.message || 'บันทึกไม่สำเร็จ');
-                                        }
-                                    } else {
-                                        setEditError('ยังไม่ได้เชื่อมฟังก์ชันแก้ไขแปลงใน AppContext');
-                                    }
-                                }}
-                            >บันทึก
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-            {verifyOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setVerifyOpen(false)}/>
-                    <div className="relative z-10 w-[90vw] max-w-xl">
-                        <Card>
-                            <div className="heading mb-2">ยืนยันตัวตน</div>
-                            <div className="grid md:grid-cols-2 gap-3 text-sm">
-                                <div className="col-span-2">
-                                    <label className="muted">เลขบัตรประชาชน</label>
-                                    <input
-                                        className="mt-1 w-full px-3 py-2 rounded-xl border"
-                                        placeholder="xxxxxxxxxxxxx"
-                                        inputMode="numeric"
-                                        pattern="\\d*"
-                                        maxLength={13}
-                                        value={kycForm.idNumber}
-                                        onChange={e => {
-                                            const v = (e.target.value || '').replace(/\D/g, '');
-                                            setKycForm(f => ({...f, idNumber: v}));
-                                        }}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="muted">ธนาคาร</label>
-                                    <select
-                                        className="mt-1 w-full px-3 py-2 rounded-xl border"
-                                        value={kycForm.bankName}
-                                        onChange={e => setKycForm(f => ({...f, bankName: e.target.value}))}
-                                    >
-                                        <option value="">เลือกธนาคาร</option>
-                                        {banks().map(b => <option key={b} value={b}>{b}</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="muted">เลขที่บัญชี</label>
-                                    <input
-                                        className="mt-1 w-full px-3 py-2 rounded-xl border"
-                                        placeholder="เช่น 10-12 หลัก"
-                                        inputMode="numeric"
-                                        pattern="\\d*"
-                                        maxLength={12}
-                                        value={kycForm.bankNumber}
-                                        onChange={e => {
-                                            const v = (e.target.value || '').replace(/\D/g, '');
-                                            setKycForm(f => ({...f, bankNumber: v}));
-                                        }}
-                                    />
-                                </div>
-                                <div className="col-span-2">
-                                    <label className="muted">ที่อยู่ (ตำบล/อำเภอ/จังหวัด)</label>
-                                    <input className="mt-1 w-full px-3 py-2 rounded-xl border"
-                                           placeholder="กรอกที่อยู่ของคุณ" value={kycForm.address}
-                                           onChange={e => setKycForm(f => ({...f, address: e.target.value}))}/>
-                                </div>
-                                <div>
-                                    <label className="muted">อัปโหลดรูปบัตรประชาชน</label>
-                                    <input
-                                        type="file"
-                                        className="mt-1 block w-full text-xs"
-                                        accept={(filePolicies?.idCard?.mime?.length
-                                            ? filePolicies.idCard.mime.join(",")
-                                            : (filePolicies?.idCard?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"))}
-                                        onChange={(e) => handleFileChange(e, "idCard")}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="muted">อัปโหลดรูปเซลฟี่คู่บัตร</label>
-                                    <input
-                                        type="file"
-                                        className="mt-1 block w-full text-xs"
-                                        accept={(filePolicies?.selfie?.mime?.length
-                                            ? filePolicies.selfie.mime.join(",")
-                                            : (filePolicies?.selfie?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png"))}
-                                        onChange={(e) => handleFileChange(e, "selfie")}
-                                    />
-                                </div>
-                                <div className="col-span-2">
-                                    <label className="muted">เอกสารสิทธิ์ที่ดิน (ถ้ามี)</label>
-                                    <input
-                                        type="file"
-                                        className="mt-1 block w-full text-xs"
-                                        accept={(filePolicies?.landDoc?.mime?.length
-                                            ? filePolicies.landDoc.mime.join(",")
-                                            : (filePolicies?.landDoc?.ext?.map(x => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"))}
-                                        onChange={(e) => handleFileChange(e, "landDoc")}
-                                    />
-                                </div>
-                            </div>
-                            {verifyError && <div className="mt-3 text-tangerine-red text-sm">{verifyError}</div>}
-                            <div className="mt-4 flex items-center justify-end gap-2">
-                                <button className="btn-secondary" onClick={() => setVerifyOpen(false)}>ยกเลิก</button>
+            {/* Fields + Offers */}
+            <Section
+                title="แปลงของฉัน"
+                subtitle={`รวม ${filteredFields.length} แปลง`}
+                right={
+                    <div className="flex items-center gap-2">
+                        <div className="inline-flex rounded-xl border border-black/10 p-0.5 bg-white" role="tablist" aria-label="ตัวกรองสถานะแปลง">
+                            {[
+                                { key: "CURRENT", label: "ปัจจุบัน" },
+                                { key: "IN_PROGRESS", label: "กำลังทำ" },
+                                { key: "COMPLETED", label: "เสร็จแล้ว" },
+                            ].map((b) => (
                                 <button
-                                    className="btn-primary"
-                                    onClick={async () => {
-                                        try {
-                                            setVerifyError("");
-                                            if (verifyStatus === 'unverified') {
-                                                await submitVerification(kycForm);
-                                            } else {
-                                                await updateVerification(kycForm);
-                                            }
-                                            setVerifyOpen(false); // user.verified will update via AppContext.setUser and trigger re-render
-                                        } catch (e) {
-                                            setVerifyError(e?.message || 'ไม่สามารถส่งข้อมูลได้');
-                                        }
-                                    }}
-                                > {verifyStatus === 'unverified' ? 'ส่งตรวจสอบ' : 'บันทึกการอัปเดต'} </button>
-                            </div>
-                        </Card>
+                                    key={b.key}
+                                    onClick={() => setFilterStatus(b.key)}
+                                    role="tab"
+                                    aria-selected={filterStatus === b.key}
+                                    className={cx(
+                                        "px-3 py-1.5 text-sm rounded-lg transition",
+                                        filterStatus === b.key ? "bg-mint/15 text-avocado font-medium" : "text-charcoal/70 hover:bg-black/5"
+                                    )}
+                                >
+                                    {b.label}
+                                </button>
+                            ))}
+                        </div>
+                        <select
+                            value={sortKey}
+                            onChange={(e) => setSortKey(e.target.value)}
+                            className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            aria-label="เรียงลำดับ"
+                        >
+                            <option value="RECENT">ล่าสุดก่อน</option>
+                            <option value="NAME_ASC">ก-ฮ</option>
+                        </select>
+                    </div>
+                }
+            >
+                {filteredFields.length === 0 ? (
+                    <div className="text-charcoal/70 text-sm">ยังไม่มีแปลง — เพิ่มแปลงใหม่ด้านล่าง</div>
+                ) : (
+                    <div className="grid gap-3">
+                        {filteredFields.map((f) => {
+                            const j = db.jobs.find((j) => j.fieldId === f.id) || null;
+                            const locked = isLockedByJob(f.id) || f.status === "COMPLETED" || f.status === "LOCKED";
+                            const stepMap = {
+                                OFFERED: "เสนอราคา",
+                                WAIT_PICKUP_PROPOSAL: "รอนัดวัน",
+                                WAIT_FARMER_CONFIRM: "รอยืนยัน",
+                                SCHEDULED: "นัดรับแล้ว",
+                                COMPLETED: "เสร็จสิ้น",
+                            };
+                            return (
+                                <Card key={f.id} className="p-3 bg-white/80 border-black/10">
+                                    <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <div className="font-medium">
+                                                {user?.name || "-"} • {displayLocation(f)}
+                                            </div>
+                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-charcoal/70">
+                                                {f.materialType && <Pill tone="neutral">ประเภท: {f.materialType}</Pill>}
+                                                {f.materialForm && <Pill tone="neutral">รูปแบบ: {f.materialForm}</Pill>}
+                                                {f.weightKg && <Pill tone="neutral">น้ำหนัก: {formatKg(f.weightKg)}</Pill>}
+                                                {!f.materialType && f.area != null && <Pill tone="neutral">พื้นที่ {f.area} ไร่</Pill>}
+                                                {!f.materialForm && f.crop && <Pill tone="neutral">ชีวมวล {f.crop} ตัน</Pill>}
+                                            </div>
+                                            <div className="mt-2 text-sm">
+                                                {j ? (
+                                                    <div className="inline-flex items-center gap-2">
+                                                        <span className="text-charcoal/60">สถานะ:</span>
+                                                        <Pill tone={j.status === JOB_STATUS.COMPLETED ? "mint" : "neutral"}>{stepMap[j.status] || "-"}</Pill>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-charcoal/60 text-[12px]">เพิ่มข้อมูลแปลงเพื่อรับข้อเสนอ</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 self-start">
+                                            <button
+                                                disabled={locked}
+                                                className={cx(
+                                                    "px-3 py-2 text-sm rounded-xl border transition",
+                                                    locked ? "border-gray-300 text-gray-400 cursor-not-allowed opacity-50" : "border-black/10 text-charcoal hover:bg-black/5"
+                                                )}
+                                                title={locked ? "แก้ไขไม่ได้" : "แก้ไขแปลงนี้"}
+                                                onClick={() => !locked && startEdit(f)}
+                                            >
+                                                แก้ไข
+                                            </button>
+                                            <button
+                                                disabled={locked}
+                                                className={cx(
+                                                    "px-3 py-2 text-sm rounded-xl border transition",
+                                                    locked ? "border-gray-300 text-gray-400 cursor-not-allowed opacity-50" : "border-rose-300 text-rose-600 hover:bg-rose-50"
+                                                )}
+                                                title={locked ? "ลบไม่ได้" : "ลบแปลงนี้"}
+                                                onClick={() => !locked && setConfirmDelete({ open: true, field: f, text: "" })}
+                                            >
+                                                ลบ
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Offers inline */}
+                                    {!j && f.status === "OFFERED" && (
+                                        <div className="mt-3 border rounded-lg p-3 bg-white">
+                                            <div className="font-medium mb-2">ข้อเสนอทั้งหมด</div>
+                                            <div className="space-y-2">
+                                                {(listOffers(f.id) || [])
+                                                    .slice()
+                                                    .sort((a, b) => b.ts - a.ts)
+                                                    .map((o) => {
+                                                        const buyer = db.users.find((u) => u.id === o.buyerId);
+                                                        const ratedJobs = (db.jobs || []).filter((x) => x.buyerId === buyer.id && x.rating && x.rating.farmerToBuyer != null);
+                                                        const count = ratedJobs.length;
+                                                        const avg = count ? ratedJobs.reduce((acc, x) => acc + Number(x.rating.farmerToBuyer || 0), 0) / count : 0;
+                                                        return (
+                                                            <div key={o.id} className="grid grid-cols-1 md:grid-cols-[1fr,auto,auto] items-center gap-2 md:gap-4 border rounded-md p-2">
+                                                                <div className="min-w-0">
+                                                                    <div className="font-medium truncate">{buyer.name}</div>
+                                                                    {/* CHANGED: buyer rating -> stars */}
+                                                                    <div className="text-[12px] text-charcoal/70">
+                                                                        {count > 0 ? <StarRating value={avg} count={count} size="xs" /> : "ยังไม่มีคะแนน"}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="text-right font-semibold text-avocado">{o.price.toLocaleString()} บาท</div>
+                                                                <div className="flex gap-2 justify-end">
+                                                                    <button
+                                                                        className="btn-secondary px-3 py-1.5 text-sm"
+                                                                        onClick={() => {
+                                                                            findOrCreateChat(buyer.id);
+                                                                            openChat();
+                                                                        }}
+                                                                    >
+                                                                        คุย
+                                                                    </button>
+                                                                    <button className="btn-primary px-3 py-1.5 text-sm" onClick={() => confirmOffer(f.id, o.id)}>
+                                                                        ยืนยัน
+                                                                    </button>
+                                                                    <button className="btn-danger px-3 py-1.5 text-sm" onClick={() => rejectOffer(o.id)}>
+                                                                        ยกเลิก
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Completed rating action */}
+                                    {j?.status === JOB_STATUS.COMPLETED && (
+                                        <div className="mt-2">
+                                            {j.rating && j.rating.farmerToBuyer != null ? (
+                                                // CHANGED: show stars like buyer dashboard
+                                                <div className="flex items-center gap-2 text-xs">
+                                                    <span className="muted">ให้คะแนนแล้ว:</span>
+                                                    <StarRating value={Number(j.rating.farmerToBuyer) || 0} size="sm" />
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    className="btn-primary px-3 py-2 text-sm"
+                                                    onClick={() =>
+                                                        setRatingModal({
+                                                            title: "ให้คะแนนผู้รับซื้อ",
+                                                            subtitle: "เลือกจำนวนดาว",
+                                                            initialScore: 5,
+                                                            onSave: (score) => rateBuyer({ jobId: j.id, score }),
+                                                        })
+                                                    }
+                                                >
+                                                    ให้คะแนน
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+                                </Card>
+                            );
+                        })}
+                    </div>
+                )}
+
+                {/* Add Field */}
+                <div className="mt-4">
+                    <form onSubmit={(e) => e.preventDefault()} className="mx-auto w-full max-w-3xl grid gap-2 md:grid-cols-4">
+                        <select
+                            className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            value={form.materialType}
+                            onChange={(e) => setForm((s) => ({ ...s, materialType: e.target.value }))}
+                            aria-label="เลือกประเภท (สด/แห้ง)"
+                            title="เลือกประเภท"
+                        >
+                            <option value="">เลือกประเภท</option>
+                            <option value="สด">สด</option>
+                            <option value="แห้ง">แห้ง</option>
+                        </select>
+
+                        <select
+                            className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            value={form.materialForm}
+                            onChange={(e) => setForm((s) => ({ ...s, materialForm: e.target.value }))}
+                            aria-label="เลือกรูปแบบ (อัดก้อน/เต็มต้น)"
+                            title="เลือกรูปแบบ"
+                        >
+                            <option value="">เลือกรูปแบบ</option>
+                            <option value="อัดก้อน">อัดก้อน</option>
+                            <option value="เต็มต้น">เต็มต้น</option>
+                        </select>
+
+                        <div className="relative">
+                            <input
+                                className={cx(
+                                    "px-3 py-2 rounded-xl border border-black/10 bg-white text-sm w-full pr-14",
+                                    (!/^\d+$/.test(form.weightKg) || Number(form.weightKg) <= 0) && form.weightKg
+                                        ? "border-rose-300 ring-2 ring-rose-100"
+                                        : "hover:border-mint/60 focus:ring-2 focus:ring-mint/50"
+                                )}
+                                placeholder="น้ำหนัก"
+                                inputMode="numeric"
+                                value={form.weightKg}
+                                onChange={(e) => setForm((s) => ({ ...s, weightKg: (e.target.value || "").replace(/\D/g, "") }))}
+                                aria-label="น้ำหนัก (กิโลกรัม)"
+                                title="น้ำหนัก (กิโลกรัม)"
+                            />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-black/60">กก.</span>
+                        </div>
+
+                        <button
+                            type="button"
+                            className={cx("btn-primary btn-lg w-full md:w-auto", !isAddValid && "opacity-50 cursor-not-allowed")}
+                            disabled={!isAddValid}
+                            onClick={() => {
+                                const autoName = form.name?.trim() || `แปลง-${form.materialType}-${form.materialForm}-${Date.now().toString().slice(-4)}`;
+                                addField({
+                                    farmerId: user.id,
+                                    name: autoName,
+                                    materialType: form.materialType,
+                                    materialForm: form.materialForm,
+                                    weightKg: Number(form.weightKg),
+                                    area: undefined,
+                                    crop: undefined,
+                                    province: undefined,
+                                });
+                                setForm({ name: "", materialType: "", materialForm: "", weightKg: "" });
+                            }}
+                        >
+                            เพิ่มแปลงใหม่
+                        </button>
+                    </form>
+                    <div className="text-[12px] text-charcoal/60 mt-1">ใส่เฉพาะตัวเลข หน่วยเป็นกิโลกรัม</div>
+                </div>
+            </Section>
+
+            {/* Edit Field Modal */}
+            <Modal open={editOpen} onClose={() => setEditOpen(false)} maxWidth="max-w-md">
+                <div className="font-semibold mb-2">แก้ไขแปลง</div>
+                <div className="grid gap-2">
+                    <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.materialType || ""} onChange={(e) => setEditTarget((t) => ({ ...t, materialType: e.target.value }))}>
+                        <option value="">เลือกประเภท</option>
+                        <option value="สด">สด</option>
+                        <option value="แห้ง">แห้ง</option>
+                    </select>
+                    <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.materialForm || ""} onChange={(e) => setEditTarget((t) => ({ ...t, materialForm: e.target.value }))}>
+                        <option value="">เลือกรูปแบบ</option>
+                        <option value="อัดก้อน">อัดก้อน</option>
+                        <option value="เต็มต้น">เต็มต้น</option>
+                    </select>
+                    <input
+                        className="px-3 py-2 rounded-xl border border-black/10"
+                        placeholder="น้ำหนัก (กิโลกรัม)"
+                        inputMode="numeric"
+                        value={editTarget?.weightKg || ""}
+                        onChange={(e) => setEditTarget((t) => ({ ...t, weightKg: sanitizeInt(e.target.value) }))}
+                    />
+                    {/* legacy fields if new spec not provided */}
+                    {!editTarget?.materialType && !editTarget?.materialForm && (
+                        <>
+                            <input
+                                className="px-3 py-2 rounded-xl border border-black/10"
+                                placeholder="พื้นที่ (ไร่)"
+                                inputMode="numeric"
+                                value={editTarget?.area || ""}
+                                onChange={(e) => setEditTarget((t) => ({ ...t, area: sanitizeInt(e.target.value) }))}
+                            />
+                            <input
+                                className="px-3 py-2 rounded-xl border border-black/10"
+                                placeholder="พืช/ชีวมวล (ตัน)"
+                                inputMode="numeric"
+                                value={editTarget?.crop || ""}
+                                onChange={(e) => setEditTarget((t) => ({ ...t, crop: sanitizeInt(e.target.value) }))}
+                            />
+                            <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.province || ""} onChange={(e) => setEditTarget((t) => ({ ...t, province: e.target.value }))}>
+                                <option value="">เลือกจังหวัด</option>
+                                {provinces().map((p) => (
+                                    <option key={p} value={p}>
+                                        {p}
+                                    </option>
+                                ))}
+                            </select>
+                        </>
+                    )}
+                </div>
+                {editError && <div className="mt-3 text-rose-600 text-sm">{editError}</div>}
+                <div className="mt-4 flex items-center justify-end gap-2">
+                    <button className="btn-secondary px-3 py-2" onClick={() => setEditOpen(false)}>
+                        ยกเลิก
+                    </button>
+                    <button
+                        className="btn-primary px-3 py-2"
+                        onClick={() => {
+                            setEditError("");
+                            const t = editTarget || {};
+                            const okNew = !!t.materialType && !!t.materialForm && /^\d+$/.test(String(t.weightKg || "")) && Number(t.weightKg) > 0;
+                            const okOld = /^\d+$/.test(String(t.area || "")) && Number(t.area) > 0 && /^\d+$/.test(String(t.crop || ""));
+                            if (!okNew && !okOld) {
+                                setEditError("กรุณากรอกข้อมูลให้ครบและถูกต้อง");
+                                return;
+                            }
+                            try {
+                                if (okNew)
+                                    updateField(t.id, {
+                                        materialType: t.materialType,
+                                        materialForm: t.materialForm,
+                                        weightKg: Number(t.weightKg),
+                                        area: undefined,
+                                        crop: undefined,
+                                        province: undefined,
+                                    });
+                                else updateField(t.id, { area: Number(t.area), crop: String(t.crop), province: t.province });
+                                setEditOpen(false);
+                            } catch (e) {
+                                setEditError(e.message || "บันทึกไม่สำเร็จ");
+                            }
+                        }}
+                    >
+                        บันทึก
+                    </button>
+                </div>
+            </Modal>
+
+            {/* Confirm Delete Modal */}
+            <Modal open={confirmDelete.open} onClose={() => setConfirmDelete({ open: false, field: null, text: "" })} maxWidth="max-w-sm">
+                <div className="font-semibold mb-2">ยืนยันการลบแปลง</div>
+                <p className="text-sm text-charcoal/70">
+                    พิมพ์ <b className="text-rose-600">ลบ</b> เพื่อยืนยันการลบ “{confirmDelete.field?.name || "-"}”
+                </p>
+                <input
+                    autoFocus
+                    value={confirmDelete.text}
+                    onChange={(e) => setConfirmDelete((s) => ({ ...s, text: e.target.value }))}
+                    placeholder="พิมพ์: ลบ"
+                    className="mt-3 w-full px-3 py-2 rounded-xl border border-black/10 focus:outline-none focus:ring-2 focus:ring-mint/60"
+                />
+                <div className="mt-4 flex items-center justify-end gap-2">
+                    <button className="btn-secondary px-3 py-2" onClick={() => setConfirmDelete({ open: false, field: null, text: "" })}>
+                        ยกเลิก
+                    </button>
+                    <button
+                        className={cx("btn-danger px-3 py-2", !canDelete && "opacity-50 cursor-not-allowed")}
+                        disabled={!canDelete}
+                        onClick={() => {
+                            if (!confirmDelete.field) return;
+                            removeField(confirmDelete.field.id);
+                            setConfirmDelete({ open: false, field: null, text: "" });
+                        }}
+                    >
+                        ลบแปลง
+                    </button>
+                </div>
+            </Modal>
+
+            {/* KYC Modal */}
+            <Modal open={verifyOpen} onClose={() => setVerifyOpen(false)} maxWidth="max-w-xl">
+                <div className="font-semibold mb-2">ยืนยันตัวตน</div>
+                <div className="grid md:grid-cols-2 gap-3 text-sm">
+                    <div className="md:col-span-2">
+                        <label className="text-charcoal/70">เลขบัตรประชาชน</label>
+                        <input
+                            className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            placeholder="xxxxxxxxxxxxx"
+                            inputMode="numeric"
+                            pattern="\\d*"
+                            maxLength={13}
+                            value={kycForm.idNumber}
+                            onChange={(e) => setKycForm((f) => ({ ...f, idNumber: (e.target.value || "").replace(/\D/g, "") }))}
+                        />
+                    </div>
+                    <div>
+                        <label className="text-charcoal/70">ธนาคาร</label>
+                        <select
+                            className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            value={kycForm.bankName}
+                            onChange={(e) => setKycForm((f) => ({ ...f, bankName: e.target.value }))}
+                        >
+                            <option value="">เลือกธนาคาร</option>
+                            {banks().map((b) => (
+                                <option key={b} value={b}>
+                                    {b}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="text-charcoal/70">เลขที่บัญชี</label>
+                        <input
+                            className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            placeholder="เช่น 10-12 หลัก"
+                            inputMode="numeric"
+                            pattern="\\d*"
+                            maxLength={12}
+                            value={kycForm.bankNumber}
+                            onChange={(e) => setKycForm((f) => ({ ...f, bankNumber: (e.target.value || "").replace(/\D/g, "") }))}
+                        />
+                    </div>
+                    <div className="md:col-span-2">
+                        <label className="text-charcoal/70">ที่อยู่ (ตำบล/อำเภอ/จังหวัด)</label>
+                        <input
+                            className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
+                            placeholder="กรอกที่อยู่ของคุณ"
+                            value={kycForm.address}
+                            onChange={(e) => setKycForm((f) => ({ ...f, address: e.target.value }))}
+                        />
+                    </div>
+                    <div>
+                        <label className="text-charcoal/70">อัปโหลดรูปบัตรประชาชน</label>
+                        <input
+                            type="file"
+                            className="mt-1 block w-full text-xs file:mr-2 file:px-2 file:py-1 file:border file:rounded file:border-black/10 hover:file:bg-black/5"
+                            accept={
+                                filePolicies?.idCard?.mime?.length
+                                    ? filePolicies.idCard.mime.join(",")
+                                    : filePolicies?.idCard?.ext?.map((x) => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"
+                            }
+                            onChange={(e) => handleFileChange(e, "idCard")}
+                        />
+                    </div>
+                    <div>
+                        <label className="text-charcoal/70">อัปโหลดรูปเซลฟี่คู่บัตร</label>
+                        <input
+                            type="file"
+                            className="mt-1 block w-full text-xs file:mr-2 file:px-2 file:py-1 file:border file:rounded file:border-black/10 hover:file:bg-black/5"
+                            accept={filePolicies?.selfie?.mime?.length ? filePolicies.selfie.mime.join(",") : filePolicies?.selfie?.ext?.map((x) => "." + x).join(",") || ".jpg,.jpeg,.png"}
+                            onChange={(e) => handleFileChange(e, "selfie")}
+                        />
+                    </div>
+                    <div className="md:col-span-2">
+                        <label className="text-charcoal/70">เอกสารสิทธิ์ที่ดิน (ถ้ามี)</label>
+                        <input
+                            type="file"
+                            className="mt-1 block w-full text-xs file:mr-2 file:px-2 file:py-1 file:border file:rounded file:border-black/10 hover:file:bg-black/5"
+                            accept={
+                                filePolicies?.landDoc?.mime?.length
+                                    ? filePolicies.landDoc.mime.join(",")
+                                    : filePolicies?.landDoc?.ext?.map((x) => "." + x).join(",") || ".jpg,.jpeg,.png,.pdf"
+                            }
+                            onChange={(e) => handleFileChange(e, "landDoc")}
+                        />
                     </div>
                 </div>
-            )}
-            <RatingModal/>
-        </DashboardLayout>
-    );
-}
+                {verifyError && <div className="mt-3 text-rose-600 text-sm">{verifyError}</div>}
+                <div className="mt-4 flex items-center justify-end gap-2">
+                    <button className="btn-secondary px-3 py-2" onClick={() => setVerifyOpen(false)}>
+                        ยกเลิก
+                    </button>
+                    <button
+                        className="btn-primary px-3 py-2"
+                        onClick={async () => {
+                            try {
+                                setVerifyError("");
+                                if (verifyStatus === "unverified") {
+                                    await submitVerification(kycForm);
+                                } else {
+                                    await updateVerification(kycForm);
+                                }
+                                setVerifyOpen(false);
+                            } catch (e) {
+                                setVerifyError(e?.message || "ไม่สามารถส่งข้อมูลได้");
+                            }
+                        }}
+                    >
+                        {verifyStatus === "unverified" ? "ส่งตรวจสอบ" : "บันทึกการอัปเดต"}
+                    </button>
+                </div>
+            </Modal>
 
-function StarRating({value = 0}) {
-    const full = Math.floor(value);
-    const half = value - full >= 0.5;
-    const empty = 5 - full - (half ? 1 : 0);
-    return (
-        <div className="flex items-center gap-0.5 text-amber-500">
-            {Array.from({length: full}).map((_, i) => (<span key={"f" + i}>★</span>))}
-            {half && <span>☆</span>}
-            {Array.from({length: Math.max(0, empty)}).map((_, i) => (<span key={"e" + i}>☆</span>))}
-            <span className="ml-1 text-[11px] text-charcoal/70">{value.toFixed(1)}</span>
-        </div>
+            <RatingModal/>
+
+        </DashboardLayout>
     );
 }

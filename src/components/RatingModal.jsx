@@ -3,14 +3,15 @@ import {useApp} from "../context/AppContext.jsx";
 import Card from "../components/Card.jsx";
 
 // Unified Rating Modal (emoji star), works for both Farmer/Buyer flows
-// - Uses Context ui.ratingModal as the single source of truth
-// - Supports either onSave callback OR legacy providerId/credit fields
-// - High z-index and pointer handling so buttons are always clickable
+// - Single source of truth: ui.ratingModal
+// - Supports onSave and (compat) onSubmit callback
+// - Legacy fallback: providerId/rateProvider + credit popup
 export default function RatingModal() {
     const {ui, setRatingModal, rateProvider, setCreditPopup} = useApp();
 
-    // Snapshot the payload so it won't disappear on re-render
+    // Snapshot so payload won't flicker on re-render
     const modal = useMemo(() => ui?.ratingModal ?? null, [ui?.ratingModal]);
+
     const [score, setScore] = useState(5);
     const [saving, setSaving] = useState(false);
 
@@ -29,31 +30,41 @@ export default function RatingModal() {
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [modal]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [modal, saving]);
 
     if (!modal) return null;
+    // Respect modal.open flag if provided
+    if (Object.prototype.hasOwnProperty.call(modal, "open") && !modal.open) return null;
 
     const title = modal.title || "ให้คะแนน";
-    const subtitle = modal.subtitle || "คลิกเลือกจำนวนดาวเพื่อให้คะแนน";
+    const subtitle = modal.subtitle || "คลิกจำนวนดาวเพื่อให้คะแนน";
 
+    // ---- Save handler ----
     async function handleSave() {
         if (saving) return;
         setSaving(true);
         try {
-            // Prefer an explicit onSave callback if provided
-            if (typeof modal.onSave === "function") {
-                await Promise.resolve(modal.onSave(Number(score)));
+            // Prefer explicit callbacks
+            const cb = (typeof modal.onSave === "function" ? modal.onSave
+                : typeof modal.onSubmit === "function" ? modal.onSubmit
+                    : null);
+
+            if (cb) {
+                // Pass score (and note if modal wiring uses it)
+                await Promise.resolve(cb(Number(score), modal.note ?? undefined));
             } else {
-                // Legacy fallback for provider rating / credit popup
+                // Legacy fallback flows
                 if (modal.providerId) {
                     await Promise.resolve(rateProvider(modal.providerId, Number(score)));
                 }
                 if (typeof modal.credit === "number") {
-                    setCreditPopup({amount: modal.credit, total: null});
+                    setCreditPopup({ amount: modal.credit, total: null });
                 }
             }
         } finally {
             setSaving(false);
+            // Always close by nulling the modal (do not set {open:false})
             setRatingModal(null);
         }
     }
@@ -66,7 +77,7 @@ export default function RatingModal() {
     return (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/40" onClick={handleLater}/>
+            <div className="absolute inset-0 bg-black/40" onClick={handleLater} />
 
             {/* Modal */}
             <div

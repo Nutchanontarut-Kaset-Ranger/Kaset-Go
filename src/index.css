@@ -97,3 +97,34 @@ body {
 @utility card {
     @apply bg-white border rounded-xl2 p-4 shadow-soft;
 }
+/* === Uniform form controls (48px) === */
+.input-lg {
+    @apply h-12 px-3 rounded-xl border border-black/10 bg-white text-base leading-none;
+}
+.select-lg {
+    @apply h-12 px-3 rounded-xl border border-black/10 bg-white text-base leading-none;
+    appearance: none; /* Safari/iOS ให้สูงเท่ากับ input */
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, #777 50%),
+    linear-gradient(135deg, #777 50%, transparent 50%),
+    linear-gradient(to right, transparent, transparent);
+    background-position: calc(100% - 18px) calc(50% - 4px),
+    calc(100% - 12px) calc(50% - 4px),
+    calc(100% - 2.25rem) 0.5rem;
+    background-size: 6px 6px, 6px 6px, 1px 1.75rem;
+    background-repeat: no-repeat;
+}
+.btn-lg {
+    @apply h-12 px-4 rounded-xl font-semibold;
+}
+
+/* ให้คอลัมน์ในแถวเดียวกันสูงเท่ากัน */
+.form-row {
+    @apply grid grid-cols-1 gap-2 md:grid-cols-[1fr,1fr,1.2fr,auto] items-stretch;
+}
+
+/* ป้ายหน่วยทางขวาในช่อง input */
+.input-unit {
+    @apply absolute right-3 top-1/2 -translate-y-1/2 text-charcoal/60;
+}

@@ -1,322 +1,303 @@
-import {useState} from "react";
-import {useApp} from "../context/AppContext.jsx";
+// src/components/ProfileModal.jsx
+import React, { useEffect, useMemo, useState } from "react";
 import Card from "./Card.jsx";
+import { useApp } from "../context/AppContext.jsx";
 
-export default function ProfileModal() {
-    const {user, setProfileModal, editProfile} = useApp();
+/** ใช้ชุดจังหวัดภาคเหนือ + อำเภอ เพื่อ scope dropdown (เหมือนหน้า Register) */
+const NORTHERN_PROVINCES = [
+    "เชียงราย","เชียงใหม่","ลำพูน","ลำปาง","แม่ฮ่องสอน","แพร่","น่าน","พะเยา",
+    "อุตรดิตถ์","พิษณุโลก","สุโขทัย","พิจิตร","กำแพงเพชร","ตาก","นครสวรรค์","อุทัยธานี","เพชรบูรณ์"
+];
 
-    // ---------- Input helpers ----------
-    function onlyDigits(s = "") {
-        return (s || "").replace(/\D/g, "");
-    }
+const AMPHE_MAP = {
+    "เชียงราย": ["เมืองเชียงราย","เวียงชัย","เชียงของ","เทิง","พาน","ป่าแดด","แม่จัน","เชียงแสน","แม่สาย","แม่สรวย","เวียงป่าเป้า","พญาเม็งราย","เวียงแก่น","ขุนตาล","แม่ฟ้าหลวง","แม่ลาว","เวียงเชียงรุ้ง","ดอยหลวง"],
+    "เชียงใหม่": ["เมืองเชียงใหม่","จอมทอง","แม่แจ่ม","เชียงดาว","ดอยสะเก็ด","แม่แตง","แม่ริม","สะเมิง","ฝาง","แม่อาย","พร้าว","สันป่าตอง","สันกำแพง","สันทราย","หางดง","ฮอด","ดอยเต่า","อมก๋อย","สารภี","เวียงแหง","ไชยปราการ","แม่วาง","แม่ออน","ดอยหล่อ"],
+    "ลำพูน": ["เมืองลำพูน","แม่ทา","บ้านโฮ่ง","ลี้","ทุ่งหัวช้าง","ป่าซาง","บ้านธิ","เวียงหนองล่อง"],
+    "ลำปาง": ["เมืองลำปาง","แม่เมาะ","เกาะคา","เสริมงาม","งาว","แจ้ห่ม","วังเหนือ","เถิน","แม่พริก","แม่ทะ","สบปราบ","ห้างฉัตร","เมืองปาน"],
+    "แม่ฮ่องสอน": ["เมืองแม่ฮ่องสอน","ขุนยวม","ปาย","แม่สะเรียง","แม่ลาน้อย","สบเมย","ปางมะผ้า"],
+    "แพร่": ["เมืองแพร่","ร้องกวาง","ลอง","สูงเม่น","เด่นชัย","สอง","วังชิ้น","หนองม่วงไข่"],
+    "น่าน": ["เมืองน่าน","แม่จริม","บ้านหลวง","นาน้อย","ปัว","ท่าวังผา","เวียงสา","ทุ่งช้าง","เชียงกลาง","นาหมื่น","สันติสุข","บ่อเกลือ","สองแคว","ภูเพียง","เฉลิมพระเกียรติ"],
+    "พะเยา": ["เมืองพะเยา","จุน","เชียงคำ","เชียงม่วน","ดอกคำใต้","ปง","แม่ใจ","ภูซาง","ภูกามยาว"],
+    "อุตรดิตถ์": ["เมืองอุตรดิตถ์","ตรอน","ท่าปลา","น้ำปาด","ฟากท่า","บ้านโคก","พิชัย","ลับแล","ทองแสนขัน"],
+    "พิษณุโลก": ["เมืองพิษณุโลก","นครไทย","ชาติตระการ","บางระกำ","บางกระทุ่ม","พรหมพิราม","วัดโบสถ์","วังทอง","เนินมะปราง"],
+    "สุโขทัย": ["เมืองสุโขทัย","บ้านด่านลานหอย","คีรีมาศ","กงไกรลาศ","ศรีสัชนาลัย","ศรีสำโรง","สวรรคโลก","ศรีนคร","ทุ่งเสลี่ยม"],
+    "พิจิตร": ["เมืองพิจิตร","วังทรายพูน","โพธิ์ประทับช้าง","ตะพานหิน","บางมูลนาก","โพทะเล","สามง่าม","ทับคล้อ","สากเหล็ก","บึงนาราง","ดงเจริญ","วชิรบารมี"],
+    "กำแพงเพชร": ["เมืองกำแพงเพชร","ไทรงาม","คลองลาน","ขาณุวรลักษบุรี","คลองขลุง","พรานกระต่าย","ลานกระบือ","ทรายทองวัฒนา","ปางศิลาทอง","บึงสามัคคี","โกสัมพีนคร"],
+    "ตาก": ["เมืองตาก","บ้านตาก","สามเงา","แม่ระมาด","ท่าสองยาง","แม่สอด","พบพระ","อุ้มผาง","วังเจ้า"],
+    "นครสวรรค์": ["เมืองนครสวรรค์","โกรกพระ","ชุมแสง","หนองบัว","บรรพตพิสัย","เก้าเลี้ยว","ตาคลี","ท่าตะโก","ไพศาลี","พยุหะคีรี","ลาดยาว","ตากฟ้า","แม่วงก์","แม่เปิน","ชุมตาบง"],
+    "อุทัยธานี": ["เมืองอุทัยธานี","ทัพทัน","สว่างอารมณ์","หนองฉาง","หนองขาหย่าง","บ้านไร่","ลานสัก","ห้วยคต"],
+    "เพชรบูรณ์": ["เมืองเพชรบูรณ์","ชนแดน","หล่มสัก","หล่มเก่า","วิเชียรบุรี","ศรีเทพ","หนองไผ่","บึงสามพัน","น้ำหนาว","วังโป่ง","เขาค้อ"]
+};
 
-    /**
-     * Format DOB as DD/MM/YYYY while user types.
-     * - Keep only digits
-     * - Insert "/" after day (2) and month (4)
-     * - Limit to 8 digits -> "DDMMYYYY" -> "DD/MM/YYYY"
-     */
-    function formatDobInput(raw = "") {
-        const digits = onlyDigits(raw).slice(0, 8);
-        const parts = [];
-        if (digits.length <= 2) return digits;
-        parts.push(digits.slice(0, 2));
-        if (digits.length <= 4) {
-            parts.push(digits.slice(2));
-        } else {
-            parts.push(digits.slice(2, 4));
-            parts.push(digits.slice(4));
+// Email ตรวจแบบพื้นฐาน
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const EMAIL_SAN = /[^A-Za-z0-9._%+\-@]/g;
+
+// แยกชื่อ-นามสกุลจาก full name (เพื่อรองรับข้อมูลเดิม)
+function splitFullName(fullName = "") {
+    const parts = (fullName || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return { first: "", last: "" };
+    if (parts.length === 1) return { first: parts[0], last: "" };
+    return { first: parts[0], last: parts.slice(1).join(" ") };
+}
+
+export default function ProfileModal(props) {
+    const { user, setProfileModal, editProfile, ui } = useApp();
+
+    // ---- derive "open" จาก props หรือ context ----
+    const open = props.open ?? props.isOpen ?? ui?.profileModalOpen ?? true;
+
+    // ---- ทำฟังก์ชันปิดแบบ fallback: props.onClose -> context.setProfileModal(false) ----
+    const handleClose = () => {
+        if (typeof props.onClose === "function") {
+            props.onClose();
+        } else if (typeof setProfileModal === "function") {
+            setProfileModal(false);
         }
-        return parts.filter(Boolean).join("/");
-    }
+    };
 
-    /**
-     * Validate DD/MM/YYYY roughly (Thai BE year allowed 2400-2600),
-     * but does not consider leap-year complexity beyond 29/02.
-     */
-    function validateDob(dobStr = "") {
-        const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dobStr);
-        if (!m) return {ok: false, reason: "รูปแบบไม่ถูกต้อง"};
-        const d = parseInt(m[1], 10);
-        const mo = parseInt(m[2], 10);
-        const y = parseInt(m[3], 10);
-        if (d < 1 || d > 31) return {ok: false, reason: "วันไม่ถูกต้อง"};
-        if (mo < 1 || mo > 12) return {ok: false, reason: "เดือนไม่ถูกต้อง"};
-        // Thai Buddhist year range (approx)
-        if (y < 2400 || y > 2600) return {ok: false, reason: "ปี พ.ศ. ไม่ถูกต้อง"};
-        // Basic month-day bounds
-        const thirty = [4, 6, 9, 11];
-        if (thirty.includes(mo) && d > 30) return {ok: false, reason: "วันเกินจำนวนของเดือน"};
-        if (mo === 2 && d > 29) return {ok: false, reason: "ก.พ. มีได้ไม่เกิน 29 วัน"};
-        return {ok: true};
-    }
-
-    const [firstName, setFirstName] = useState(user.firstName || (user.name?.split(' ')[0] || ''));
-    const [lastName, setLastName] = useState(user.lastName || (user.name?.split(' ').slice(1).join(' ') || ''));
-    const [dob, setDob] = useState(user.dob || ''); // เก็บรูปแบบ "วัน/เดือน/ปี พ.ศ." ตาม UI
-    const [phone, setPhone] = useState(user.phone || '');
-    const [email, setEmail] = useState(user.email || ''); // optional
-    const [file, setFile] = useState(null);
-
-    const [dobError, setDobError] = useState("");
-    const [phoneError, setPhoneError] = useState("");
-    const [emailError, setEmailError] = useState("");
-
-    // ---- Name validation (Thai/English letters, spaces, hyphen, apostrophe) ----
-    const NAME_CHAR = /^[\p{Script=Thai}A-Za-z\s'\-]$/u; // single allowed char
-    const NAME_FULL = /^[\p{Script=Thai}A-Za-z\s'\-]{1,80}$/u; // full string rule
-    const NAME_SANITIZE = /[^\p{Script=Thai}A-Za-z\s'\-]/gu;
-    const sanitizeName = (v = "") => v.replace(NAME_SANITIZE, "");
-
-    const [firstNameError, setFirstNameError] = useState("");
-    const [lastNameError, setLastNameError] = useState("");
-
-    const MAX_AVATAR_SIZE = 2 * 1024 * 1024; // 2MB
-    const ALLOWED_IMAGE_MIME = ["image/jpeg", "image/png", "image/webp"];
-    const ALLOWED_IMAGE_EXT = /(\.jpe?g|\.png|\.webp)$/i;
-
-    const [fileError, setFileError] = useState("");
-
-    function save() {
-        const name = `${(firstName || "").trim()} ${(lastName || "").trim()}`.trim();
-        if (fileError) {
-            return;
-        }
-        // Final validations
-        let hasError = false;
-
-        // Name validations (Thai/English only)
-        if (!NAME_FULL.test((firstName || "").trim())) {
-            setFirstNameError("กรุณากรอกชื่อเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
-            hasError = true;
-        }
-        if (!NAME_FULL.test((lastName || "").trim())) {
-            setLastNameError("กรุณากรอกนามสกุลเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
-            hasError = true;
-        }
-
-        if (dob) {
-            const v = validateDob(dob);
-            if (!v.ok) {
-                setDobError(v.reason);
-                hasError = true;
+    // ปิดด้วยปุ่ม ESC
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (e) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                handleClose();
             }
-        }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open]);
 
-        if (!phone || phone.length < 9 || phone.length > 12) {
-            setPhoneError("กรุณากรอกเบอร์ 9-12 หลัก");
-            hasError = true;
-        }
+    if (!open) return null;
 
-        if (email) {
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(email)) {
-                setEmailError("รูปแบบอีเมลไม่ถูกต้อง");
-                hasError = true;
-            } else {
-                setEmailError("");
-            }
-        }
+    // ---- เตรียมค่าเริ่มต้น: ใช้ firstName/lastName ถ้ามี; ถ้าไม่มีแตกจาก name ----
+    const derived = splitFullName(user?.name || "");
+    const initialFirstName = (user?.firstName ?? derived.first) || "";
+    const initialLastName = (user?.lastName ?? derived.last) || "";
 
-        if (hasError) return;
+    const [firstName, setFirstName] = useState(initialFirstName);
+    const [lastName, setLastName] = useState(initialLastName);
 
-        editProfile({
-            name,
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-            dob,
-            phone,
-            email,
-            avatarFile: file
-        });
-        setProfileModal(false);
+    const [province, setProvince] = useState(user?.province || "");
+    const [district, setDistrict] = useState(user?.district || "");
+    const [email, setEmail] = useState(user?.email || "");
+    const [emailErr, setEmailErr] = useState("");
+
+    // เบอร์โทร “ล็อกแก้ไม่ได้”
+    const phone = user?.phone || "";
+
+    // ตัวเลือกจังหวัด/อำเภอ
+    const provinceOptions = NORTHERN_PROVINCES;
+    const districtOptions = useMemo(() => {
+        return province && AMPHE_MAP[province] ? AMPHE_MAP[province] : [];
+    }, [province]);
+
+    // reset อำเภอถ้าไม่อยู่ในลิสต์
+    useEffect(() => {
+        setDistrict((cur) => (districtOptions.includes(cur) ? cur : ""));
+    }, [districtOptions]);
+
+    // ตรวจ email
+    useEffect(() => {
+        const v = (email || "").trim();
+        if (!v) { setEmailErr(""); return; }
+        setEmailErr(EMAIL_RE.test(v) ? "" : "รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com");
+    }, [email]);
+
+    const [saving, setSaving] = useState(false);
+    const [err, setErr] = useState("");
+
+    // Avatar preview
+    const [avatarFile, setAvatarFile] = useState(null);
+    const [avatarPreview, setAvatarPreview] = useState(user?.avatar || "");
+
+    function onPickAvatar(e) {
+        const f = e.target.files?.[0];
+        if (!f) { setAvatarFile(null); setAvatarPreview(user?.avatar || ""); return; }
+        const okType = /^image\/(jpe?g|png|webp|heic|heif)$/i.test(f.type);
+        if (!okType) { setErr("กรุณาเลือกรูปภาพ jpg/png/webp/heic"); return; }
+        if (f.size > 5 * 1024 * 1024) { setErr("ไฟล์ใหญ่เกิน 5MB"); return; }
+        setErr("");
+        setAvatarFile(f);
+        const reader = new FileReader();
+        reader.onload = () => setAvatarPreview(reader.result);
+        reader.readAsDataURL(f);
     }
 
     return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center">
-            <div className="absolute inset-0 bg-black/40" onClick={() => setProfileModal(false)}/>
-            <div className="relative z-10 w-[90vw] max-w-md">
+        <div
+            className="fixed inset-0 z-[200] flex items-center justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="แก้ไขโปรไฟล์"
+        >
+            {/* Backdrop */}
+            <div className="absolute inset-0 bg-black/40" onClick={handleClose} />
+
+            {/* Modal panel */}
+            <div
+                className="relative z-10 w-[90vw] max-w-md"
+                onClick={(e) => e.stopPropagation()}
+            >
                 <Card>
                     <div className="heading mb-2">แก้ไขโปรไฟล์</div>
 
-                    <div className="grid gap-3 text-sm">
+                    <div className="grid gap-3">
+                        {/* Avatar */}
                         <div className="flex items-center gap-3">
-                            <img src={user.avatar} alt="avatar" className="h-14 w-14 rounded-full object-cover"/>
-                            <div className="flex-1">
-                                <label className="muted">รูปโปรไฟล์ (ถ้ามี)</label>
+                            <img
+                                src={avatarPreview || user?.avatar}
+                                alt="avatar"
+                                className="h-16 w-16 rounded-full object-cover border border-black/10"
+                            />
+                            <label className="inline-flex items-center px-3 py-2 rounded-xl border cursor-pointer hover:bg-black/5">
+                                อัปโหลดรูปใหม่
                                 <input
                                     type="file"
-                                    accept="image/png,image/jpeg,image/webp"
-                                    className="mt-1 block w-full text-xs"
-                                    onChange={(e) => {
-                                        const f = e.target.files && e.target.files[0] ? e.target.files[0] : null;
-                                        if (!f) {
-                                            setFile(null);
-                                            setFileError("");
-                                            return;
-                                        }
-                                        // Basic validations: MIME, extension, size
-                                        if (!ALLOWED_IMAGE_MIME.includes(f.type)) {
-                                            setFile(null);
-                                            setFileError("รองรับเฉพาะไฟล์ JPG/PNG/WEBP เท่านั้น");
-                                            return;
-                                        }
-                                        if (!ALLOWED_IMAGE_EXT.test(f.name)) {
-                                            setFile(null);
-                                            setFileError("นามสกุลไฟล์ไม่ถูกต้อง (ต้องเป็น .jpg .jpeg .png หรือ .webp)");
-                                            return;
-                                        }
-                                        if (f.size > MAX_AVATAR_SIZE) {
-                                            setFile(null);
-                                            setFileError("ไฟล์ใหญ่เกินไป (สูงสุด 2MB)");
-                                            return;
-                                        }
-                                        setFileError("");
-                                        setFile(f);
-                                    }}
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={onPickAvatar}
                                 />
-                                {fileError && <div className="text-xs text-tangerine-red mt-1">{fileError}</div>}
-                            </div>
+                            </label>
+                            {avatarFile && (
+                                <span className="text-xs text-charcoal/60 truncate max-w-[10rem]">
+                  {avatarFile.name}
+                </span>
+                            )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* First / Last name */}
+                        <div className="grid grid-cols-2 gap-3">
                             <div>
-                                <label className="muted">ชื่อ</label>
+                                <label className="muted block mb-1">ชื่อ</label>
                                 <input
-                                    className={`mt-1 w-full px-3 py-2 rounded-xl border ${firstNameError ? "border-tangerine-red" : "border-black/10"}`}
+                                    className="w-full px-3 py-2 rounded-xl border"
                                     value={firstName}
-                                    onChange={(e) => {
-                                        const v = sanitizeName(e.target.value).slice(0, 80);
-                                        setFirstName(v);
-                                        setFirstNameError(v.trim() ? "" : "กรุณากรอกชื่อ (ห้ามใช้อักขระพิเศษ)");
-                                    }}
-                                    onBlur={() => {
-                                        const ok = NAME_FULL.test((firstName || "").trim());
-                                        setFirstNameError(ok ? "" : "กรุณากรอกชื่อเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
-                                    }}
+                                    onChange={(e) => setFirstName(e.target.value)}
                                     placeholder="เช่น สมชาย"
                                     autoComplete="given-name"
-                                    maxLength={80}
-                                    inputMode="text"
                                 />
-                                {firstNameError &&
-                                    <div className="text-xs text-tangerine-red mt-1">{firstNameError}</div>}
                             </div>
                             <div>
-                                <label className="muted">นามสกุล</label>
+                                <label className="muted block mb-1">นามสกุล</label>
                                 <input
-                                    className={`mt-1 w-full px-3 py-2 rounded-xl border ${lastNameError ? "border-tangerine-red" : "border-black/10"}`}
+                                    className="w-full px-3 py-2 rounded-xl border"
                                     value={lastName}
-                                    onChange={(e) => {
-                                        const v = sanitizeName(e.target.value).slice(0, 80);
-                                        setLastName(v);
-                                        setLastNameError(v.trim() ? "" : "กรุณากรอกนามสกุล (ห้ามใช้อักขระพิเศษ)");
-                                    }}
-                                    onBlur={() => {
-                                        const ok = NAME_FULL.test((lastName || "").trim());
-                                        setLastNameError(ok ? "" : "กรุณากรอกนามสกุลเป็นภาษาไทย/อังกฤษเท่านั้น (ไม่เกิน 80 ตัวอักษร)");
-                                    }}
-                                    placeholder="เช่น ใจดี"
+                                    onChange={(e) => setLastName(e.target.value)}
+                                    placeholder="เช่น เกษตรดี"
                                     autoComplete="family-name"
-                                    maxLength={80}
-                                    inputMode="text"
                                 />
-                                {lastNameError &&
-                                    <div className="text-xs text-tangerine-red mt-1">{lastNameError}</div>}
                             </div>
                         </div>
 
+                        {/* Phone (read-only) */}
                         <div>
-                            <label className="muted">วัน/เดือน/ปี พ.ศ.</label>
+                            <label className="muted block mb-1">เบอร์โทรศัพท์ (แก้ไขไม่ได้)</label>
                             <input
-                                className={`mt-1 w-full px-3 py-2 rounded-xl border ${dobError ? "border-tangerine-red" : "border-black/10"}`}
-                                inputMode="numeric"
-                                autoComplete="bday"
-                                placeholder="เช่น 01/01/2540"
-                                maxLength={10} // DD/MM/YYYY
-                                value={dob}
-                                onChange={(e) => {
-                                    const formatted = formatDobInput(e.target.value);
-                                    setDob(formatted);
-                                    // soft validate while typing (only when length complete)
-                                    if (formatted.length === 10) {
-                                        const v = validateDob(formatted);
-                                        setDobError(v.ok ? "" : v.reason);
-                                    } else {
-                                        setDobError("");
-                                    }
-                                }}
-                                onBlur={() => {
-                                    if (!dob) {
-                                        setDobError("");
-                                        return;
-                                    }
-                                    const v = validateDob(dob);
-                                    setDobError(v.ok ? "" : v.reason);
-                                }}
+                                className="w-full px-3 py-2 rounded-xl border bg-black/5 text-black/60 cursor-not-allowed"
+                                value={user?.phone || ""}
+                                readOnly
+                                disabled
                             />
-                            {dobError && <div className="text-xs text-tangerine-red mt-1">{dobError}</div>}
                         </div>
 
+                        {/* Email */}
                         <div>
-                            <label className="muted">เบอร์โทรศัพท์</label>
+                            <label className="muted block mb-1">อีเมล</label>
                             <input
-                                className={`mt-1 w-full px-3 py-2 rounded-xl border ${phoneError ? "border-tangerine-red" : "border-black/10"}`}
-                                inputMode="numeric"
-                                autoComplete="tel"
-                                placeholder="เช่น 0800000000"
-                                value={phone}
-                                maxLength={12}
-                                onChange={(e) => {
-                                    const digits = (e.target.value || "").replace(/\D/g, "").slice(0, 12);
-                                    setPhone(digits);
-                                    if (digits.length < 9 || digits.length > 12) {
-                                        setPhoneError("กรุณากรอกเบอร์ 9-12 หลัก");
-                                    } else {
-                                        setPhoneError("");
-                                    }
-                                }}
-                                onBlur={() => {
-                                    if (!phone || phone.length < 9 || phone.length > 12) {
-                                        setPhoneError("กรุณากรอกเบอร์ 9-12 หลัก");
-                                    }
-                                }}
-                            />
-                            {phoneError && <div className="text-xs text-tangerine-red mt-1">{phoneError}</div>}
-                        </div>
-
-                        <div>
-                            <label className="muted">อีเมล (ไม่บังคับ)</label>
-                            <input
-                                className={`mt-1 w-full px-3 py-2 rounded-xl border ${emailError ? "border-tangerine-red" : "border-black/10"}`}
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value.trim())}
-                                placeholder="name@example.com"
                                 type="email"
-                                autoComplete="email"
                                 inputMode="email"
-                                onBlur={() => {
-                                    if (email) {
-                                        const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$/;
-                                        setEmailError(emailRegex.test(email) ? "" : "รูปแบบอีเมลไม่ถูกต้อง");
-                                    } else {
-                                        setEmailError("");
+                                pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+                                title="รูปแบบอีเมล เช่น name@example.com"
+                                className={`w-full px-3 py-2 rounded-xl border ${emailErr ? "border-tangerine-red" : ""}`}
+                                value={email}
+                                onChange={(e) => setEmail((e.target.value || "").replace(EMAIL_SAN, ""))}
+                                placeholder="name@example.com"
+                                aria-invalid={!!emailErr}
+                                autoComplete="email"
+                            />
+                            <div className={`text-xs mt-1 ${emailErr ? "text-tangerine-red" : "muted"}`}>
+                                {emailErr || "ใช้อักษร a–z, 0–9 และ . _ % + - เท่านั้น"}
+                            </div>
+                        </div>
+
+                        {/* Province */}
+                        <div>
+                            <label className="muted block mb-1">จังหวัด (ภาคเหนือ)</label>
+                            <select
+                                className="w-full px-3 py-2 rounded-xl border"
+                                value={province}
+                                onChange={(e) => setProvince(e.target.value)}
+                            >
+                                <option value="">เลือกจังหวัด</option>
+                                {NORTHERN_PROVINCES.map((p) => (
+                                    <option key={p} value={p}>{p}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        {/* District */}
+                        <div>
+                            <label className="muted block mb-1">อำเภอ</label>
+                            <select
+                                className="w-full px-3 py-2 rounded-xl border"
+                                value={district}
+                                onChange={(e) => setDistrict(e.target.value)}
+                                disabled={!province}
+                            >
+                                <option value="">{province ? "เลือกอำเภอ" : "เลือกจังหวัดก่อน"}</option>
+                                {districtOptions.map((d) => (
+                                    <option key={d} value={d}>{d}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        {err && <div className="text-tangerine-red text-sm">{err}</div>}
+
+                        {/* Actions */}
+                        <div className="mt-1 flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                className="btn-secondary px-3 py-2"
+                                onClick={handleClose}
+                            >
+                                ยกเลิก
+                            </button>
+
+                            <button
+                                type="button"
+                                className={`btn-primary px-3 py-2 ${saving ? "opacity-60 cursor-not-allowed" : ""}`}
+                                disabled={saving}
+                                onClick={async () => {
+                                    setErr("");
+                                    // validate
+                                    if (!province) { setErr("กรุณาเลือกจังหวัด"); return; }
+                                    if (!district) { setErr("กรุณาเลือกอำเภอ"); return; }
+                                    if (emailErr) { setErr(emailErr); return; }
+
+                                    try {
+                                        setSaving(true);
+                                        await editProfile({
+                                            firstName: (firstName || "").trim(),
+                                            lastName: (lastName || "").trim(),
+                                            name: `${(firstName || "").trim()}${(lastName ? " " : "")}${(lastName || "").trim()}`,
+                                            province,
+                                            district,
+                                            email: (email || "").trim(),
+                                            avatarFile: avatarFile || null
+                                        });
+                                        handleClose(); // ปิดหลังบันทึกสำเร็จ
+                                    } catch (e) {
+                                        setErr(e?.message || "บันทึกไม่สำเร็จ");
+                                    } finally {
+                                        setSaving(false);
                                     }
                                 }}
-                            />
-                            {emailError && <div className="text-xs text-tangerine-red mt-1">{emailError}</div>}
+                            >
+                                บันทึก
+                            </button>
                         </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-end gap-2">
-                        <button className="btn-secondary" onClick={() => setProfileModal(false)}>ยกเลิก</button>
-                        <button
-                            className={`btn-primary ${(phoneError || dobError || fileError || emailError || firstNameError || lastNameError) ? "opacity-60 cursor-not-allowed" : ""}`}
-                            onClick={save}
-                            disabled={Boolean(phoneError || dobError || fileError || emailError || firstNameError || lastNameError) || !firstName.trim() || !lastName.trim() || !phone}
-                        >
-                            บันทึก
-                        </button>
                     </div>
                 </Card>
             </div>

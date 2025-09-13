@@ -9,8 +9,9 @@ import RegisterPage from "./pages/RegisterPage.jsx";
 import FarmerDashboard from "./pages/FarmerDashboard.jsx";
 import ProviderDashboard from "./pages/ProviderDashboard.jsx";
 import BuyerDashboard from "./pages/BuyerDashboard.jsx";
-import CarbonCreditsPage from "./pages/CarbonCreditsPage.jsx";
+import CarbonCreditsPage from "./pages/CarbonCreditsPage.jsx"; //farmer contain s after credits
 import UserManagement from "./pages/UserManagement.jsx";
+import CarbonCreditPage from "./pages/CarbonCreditPage.jsx"; //buyer no s credits
 
 import {AnimatePresence} from "framer-motion";
 
@@ -61,6 +62,7 @@ export default function App() {
 
                         <Route element={<ProtectedRole allow="buyer"/>}>
                             <Route path="/buyer-dashboard" element={<BuyerDashboard/>}/>
+                            <Route path="/carboncreditpage" element={<CarbonCreditPage/>}/>
                         </Route>
 
                         <Route

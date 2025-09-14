@@ -41,6 +41,11 @@ const COLORS = [
 const LOCALE = "th-TH";
 const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
 
+// ตั้งค่าโหมดแหล่งที่มาของรายการ "ได้รับ"
+// 'farmer' = แสดงชื่อเกษตรกร (ค่าเดิมตามสเปคล่าสุด)
+// 'buyer'  = แสดงชื่อผู้รับซื้อ
+const EARN_SOURCE_MODE = 'buyer'; // เปลี่ยนเป็น 'buyer' หากอยากโชว์ผู้รับซื้อ
+
 const startOfDay = (d) => {
     const x = new Date(d);
     x.setHours(0, 0, 0, 0);
@@ -183,7 +188,79 @@ function ensureIndexes(db) {
 
     return { jobsById, buyersById, usersById, fieldsById };
 }
+function resolveBuyerName(db, r) {
+    let buyerName =
+        r.buyerName ||
+        displayName(r.buyer) ||
+        (r.buyerId ? getBuyerNameById(db, r.buyerId) : null) ||
+        (r.partnerId ? getBuyerNameById(db, r.partnerId) : null) ||
+        (r.counterpartyId ? getBuyerNameById(db, r.counterpartyId) : null) ||
+        (r.organizationId ? getBuyerNameById(db, r.organizationId) : null);
 
+    if (!buyerName && r.jobId) {
+        const job = getJobById(db, r.jobId);
+        buyerName =
+            job?.buyerName ||
+            displayName(job?.buyer) ||
+            (job?.buyerId ? getBuyerNameById(db, job.buyerId) : null) ||
+            job?.counterpartyName ||
+            job?.partnerName ||
+            job?.customerName;
+    }
+
+    if (!buyerName && looksLikeId(r.source)) {
+        const job = getJobById(db, r.source);
+        if (job) {
+            buyerName =
+                job?.buyerName ||
+                displayName(job?.buyer) ||
+                (job?.buyerId ? getBuyerNameById(db, job.buyerId) : null);
+        }
+    }
+    return buyerName;
+}
+
+function resolveFarmerName(db, r) {
+    let farmerName =
+        r.farmerName ||
+        displayName(r.farmer) ||
+        (r.farmerId ? getUserNameById(db, r.farmerId) : null);
+
+    if (!farmerName && r.jobId) {
+        const job = getJobById(db, r.jobId);
+        farmerName =
+            job?.farmerName ||
+            displayName(job?.farmer) ||
+            (job?.farmerId ? getUserNameById(db, job.farmerId) : null);
+
+        if (!farmerName && job?.fieldId) {
+            const field = getFieldById(db, job.fieldId);
+            farmerName =
+                field?.ownerName ||
+                displayName(field?.owner) ||
+                (field?.ownerId ? getUserNameById(db, field.ownerId) : null);
+        }
+    }
+
+    if (!farmerName && looksLikeId(r.source)) {
+        const job = getJobById(db, r.source);
+        if (job) {
+            farmerName =
+                job?.farmerName ||
+                displayName(job?.farmer) ||
+                (job?.farmerId ? getUserNameById(db, job.farmerId) : null);
+
+            if (!farmerName && job?.fieldId) {
+                const field = getFieldById(db, job.fieldId);
+                farmerName =
+                    field?.ownerName ||
+                    displayName(field?.owner) ||
+                    (field?.ownerId ? getUserNameById(db, field.ownerId) : null);
+            }
+        }
+    }
+    return farmerName;
+}
 function getJobById(db, jobId) {
     const { jobsById } = ensureIndexes(db);
     return jobsById?.[jobId] ?? null;
@@ -275,51 +352,13 @@ function useCarbon(db, userId, tfKey) {
             let displaySource = "";
 
             if (type === "earn") {
-                // ✅ ใช้ "ชื่อเกษตรกร/เจ้าของแปลง" แทนผู้รับซื้อ
-                let farmerName =
-                    r.farmerName ||
-                    displayName(r.farmer) ||
-                    (r.farmerId ? getUserNameById(db, r.farmerId) : null);
-
-                // จาก job
-                if (!farmerName && r.jobId) {
-                    const job = getJobById(db, r.jobId);
-                    farmerName =
-                        job?.farmerName ||
-                        displayName(job?.farmer) ||
-                        (job?.farmerId ? getUserNameById(db, job.farmerId) : null);
-
-                    // เผื่อมี fieldId → owner
-                    if (!farmerName && job?.fieldId) {
-                        const field = getFieldById(db, job.fieldId);
-                        farmerName =
-                            field?.ownerName ||
-                            displayName(field?.owner) ||
-                            (field?.ownerId ? getUserNameById(db, field.ownerId) : null);
-                    }
-                }
-
-                // บางระบบเก็บ jobId ไว้ใน source
-                if (!farmerName && looksLikeId(r.source)) {
-                    const job = getJobById(db, r.source);
-                    if (job) {
-                        farmerName =
-                            job?.farmerName ||
-                            displayName(job?.farmer) ||
-                            (job?.farmerId ? getUserNameById(db, job.farmerId) : null) ||
-                            (() => {
-                                if (!job?.fieldId) return null;
-                                const field = getFieldById(db, job.fieldId);
-                                return (
-                                    field?.ownerName ||
-                                    displayName(field?.owner) ||
-                                    (field?.ownerId ? getUserNameById(db, field.ownerId) : null)
-                                );
-                            })();
-                    }
-                }
-
-                displaySource = farmerName || "เจ้าของแปลง (ไม่ทราบชื่อ)";
+                // เดิม: resolve เป็น farmerName อย่างเดียว
+                // แทนด้วย:
+                const farmerName = resolveFarmerName(db, r);
+                const buyerName  = resolveBuyerName(db, r);
+                displaySource =
+                    (EARN_SOURCE_MODE === 'buyer' ? buyerName : farmerName) ||
+                    (EARN_SOURCE_MODE === 'buyer' ? "ผู้รับซื้อ (ไม่ทราบชื่อ)" : "เจ้าของแปลง (ไม่ทราบชื่อ)");
             } else {
                 displaySource = humanizeSourceSpend(r);
             }

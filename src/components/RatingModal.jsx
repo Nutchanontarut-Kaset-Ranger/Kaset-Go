@@ -1,13 +1,15 @@
-import React, {useEffect, useMemo, useState} from "react";
-import {useApp} from "../context/AppContext.jsx";
+import React, { useEffect, useMemo, useState } from "react";
+import { useApp } from "../context/AppContext.jsx";
 import Card from "../components/Card.jsx";
 
-// Unified Rating Modal (emoji star), works for both Farmer/Buyer flows
-// - Single source of truth: ui.ratingModal
-// - Supports onSave and (compat) onSubmit callback
-// - Legacy fallback: providerId/rateProvider + credit popup
+/**
+ * Unified Rating Modal (emoji star) for Farmer/Buyer
+ * - Source of truth: ui.ratingModal
+ * - Opens only when explicitly open OR has actionable config
+ * - When closed: unmount (return null) so it won't block clicks underneath
+ */
 export default function RatingModal() {
-    const {ui, setRatingModal, rateProvider, setCreditPopup} = useApp();
+    const { ui, setRatingModal, rateProvider, setCreditPopup } = useApp();
 
     // Snapshot so payload won't flicker on re-render
     const modal = useMemo(() => ui?.ratingModal ?? null, [ui?.ratingModal]);
@@ -15,6 +17,7 @@ export default function RatingModal() {
     const [score, setScore] = useState(5);
     const [saving, setSaving] = useState(false);
 
+    // Reset local states on modal change
     useEffect(() => {
         if (modal) {
             setScore(typeof modal.initialScore === "number" ? modal.initialScore : 5);
@@ -33,9 +36,22 @@ export default function RatingModal() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [modal, saving]);
 
-    if (!modal) return null;
-    // Respect modal.open flag if provided
-    if (Object.prototype.hasOwnProperty.call(modal, "open") && !modal.open) return null;
+    // ---- Visibility gate (CRITICAL) ----
+    // Render only when:
+    // - modal.open === true, OR
+    // - an actionable handler exists (onSave/onSubmit), OR
+    // - legacy props present (providerId / credit)
+    const visible =
+        !!modal &&
+        (
+            modal.open === true ||
+            typeof modal.onSave === "function" ||
+            typeof modal.onSubmit === "function" ||
+            !!modal.providerId ||
+            typeof modal.credit === "number"
+        );
+
+    if (!visible) return null;
 
     const title = modal.title || "ให้คะแนน";
     const subtitle = modal.subtitle || "คลิกจำนวนดาวเพื่อให้คะแนน";
@@ -46,15 +62,18 @@ export default function RatingModal() {
         setSaving(true);
         try {
             // Prefer explicit callbacks
-            const cb = (typeof modal.onSave === "function" ? modal.onSave
-                : typeof modal.onSubmit === "function" ? modal.onSubmit
-                    : null);
+            const cb =
+                typeof modal.onSave === "function"
+                    ? modal.onSave
+                    : typeof modal.onSubmit === "function"
+                        ? modal.onSubmit
+                        : null;
 
             if (cb) {
-                // Pass score (and note if modal wiring uses it)
+                // Pass score (and note if wiring uses it)
                 await Promise.resolve(cb(Number(score), modal.note ?? undefined));
             } else {
-                // Legacy fallback flows
+                // Legacy fallbacks
                 if (modal.providerId) {
                     await Promise.resolve(rateProvider(modal.providerId, Number(score)));
                 }
@@ -75,7 +94,7 @@ export default function RatingModal() {
     }
 
     return (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center" aria-modal="true" role="dialog">
             {/* Backdrop */}
             <div className="absolute inset-0 bg-black/40" onClick={handleLater} />
 
@@ -83,12 +102,16 @@ export default function RatingModal() {
             <div
                 className="relative z-[10000] w-[min(92vw,420px)]"
                 onClick={(e) => e.stopPropagation()}
-                aria-modal="true"
-                role="dialog"
+                aria-labelledby="rating-modal-title"
+                aria-describedby="rating-modal-subtitle"
             >
                 <Card>
-                    <div className="heading mb-1">{title}</div>
-                    <div className="text-sm text-charcoal/70 mb-3">{subtitle}</div>
+                    <div id="rating-modal-title" className="heading mb-1">
+                        {title}
+                    </div>
+                    <div id="rating-modal-subtitle" className="text-sm text-charcoal/70 mb-3">
+                        {subtitle}
+                    </div>
 
                     {/* Emoji Stars */}
                     <div className="flex justify-center gap-1 mb-4">
@@ -100,7 +123,9 @@ export default function RatingModal() {
                                     type="button"
                                     onClick={() => setScore(n)}
                                     aria-label={`${n} ดาว`}
-                                    className={`text-2xl leading-none select-none transition-opacity ${active ? "opacity-100" : "opacity-40"}`}
+                                    className={`text-2xl leading-none select-none transition-opacity ${
+                                        active ? "opacity-100" : "opacity-40"
+                                    }`}
                                 >
                                     ⭐️
                                 </button>

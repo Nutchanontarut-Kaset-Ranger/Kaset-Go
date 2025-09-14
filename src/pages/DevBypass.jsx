@@ -17,8 +17,6 @@ export default function DevBypass() {
                 <div className="heading text-xl mb-2">Developer Bypass</div>
                 <p className="text-charcoal/70 text-sm mb-4">ข้ามขั้นตอนล็อกอินเพื่อทดสอบหน้าจอ</p>
                 <div className="grid grid-cols-1 gap-2">
-                    <button className="btn-primary" onClick={() => go("farmer")}>ไป Farmer Dashboard</button>
-                    <button className="btn-primary" onClick={() => go("buyer")}>ไป Buyer Dashboard</button>
                     <button
                         className="btn-danger w-full mt-2"
                         onClick={() => {

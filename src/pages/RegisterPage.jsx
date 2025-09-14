@@ -5,122 +5,52 @@ import {Link, useNavigate} from "react-router-dom";
 import {useApp} from "../context/AppContext.jsx";
 import {motion} from "framer-motion";
 
-// NEW: promo avatars (same as Login page)
 import farmerImg from "../assets/young-farmer-posing-with-fresh-vegetables.png";
 import buyerImg from "../assets/Young_businessman_showing_ok_sign_hand_drawn_cartoon_art_illustration-removebg-preview.png";
-
-// ✅ Contextual icons
 import { UserPlus, MapPin, BadgeCheck, Leaf } from "lucide-react";
 
-/* ================== New: Northern Provinces + Amphoe Map ================== */
-/** อ้างอิงการแบ่ง “ภาคเหนือ” แบบ 17 จังหวัดทั่วไป */
-const NORTHERN_PROVINCES = [
-    "เชียงราย","เชียงใหม่","ลำพูน","ลำปาง","แม่ฮ่องสอน","แพร่","น่าน","พะเยา",
-    "อุตรดิตถ์","พิษณุโลก","สุโขทัย","พิจิตร","กำแพงเพชร","ตาก","นครสวรรค์","อุทัยธานี","เพชรบูรณ์"
-];
-
-/** รายชื่ออำเภอของแต่ละจังหวัดภาคเหนือ (คัดมาตามการใช้งานทั่วไป) */
-const AMPHE_MAP = {
-    "เชียงราย": ["เมืองเชียงราย","เวียงชัย","เชียงของ","เทิง","พาน","ป่าแดด","แม่จัน","เชียงแสน","แม่สาย","แม่สรวย","เวียงป่าเป้า","พญาเม็งราย","เวียงแก่น","ขุนตาล","แม่ฟ้าหลวง","แม่ลาว","เวียงเชียงรุ้ง","ดอยหลวง"],
-    "เชียงใหม่": ["เมืองเชียงใหม่","จอมทอง","แม่แจ่ม","เชียงดาว","ดอยสะเก็ด","แม่แตง","แม่ริม","สะเมิง","ฝาง","แม่อาย","พร้าว","สันป่าตอง","สันกำแพง","สันทราย","หางดง","ฮอด","ดอยเต่า","อมก๋อย","สารภี","เวียงแหง","ไชยปราการ","แม่วาง","แม่ออน","ดอยหล่อ"],
-    "ลำพูน": ["เมืองลำพูน","แม่ทา","บ้านโฮ่ง","ลี้","ทุ่งหัวช้าง","ป่าซาง","บ้านธิ","เวียงหนองล่อง"],
-    "ลำปาง": ["เมืองลำปาง","แม่เมาะ","เกาะคา","เสริมงาม","งาว","แจ้ห่ม","วังเหนือ","เถิน","แม่พริก","แม่ทะ","สบปราบ","ห้างฉัตร","เมืองปาน"],
-    "แม่ฮ่องสอน": ["เมืองแม่ฮ่องสอน","ขุนยวม","ปาย","แม่สะเรียง","แม่ลาน้อย","สบเมย","ปางมะผ้า"],
-    "แพร่": ["เมืองแพร่","ร้องกวาง","ลอง","สูงเม่น","เด่นชัย","สอง","วังชิ้น","หนองม่วงไข่"],
-    "น่าน": ["เมืองน่าน","แม่จริม","บ้านหลวง","นาน้อย","ปัว","ท่าวังผา","เวียงสา","ทุ่งช้าง","เชียงกลาง","นาหมื่น","สันติสุข","บ่อเกลือ","สองแคว","ภูเพียง","เฉลิมพระเกียรติ"],
-    "พะเยา": ["เมืองพะเยา","จุน","เชียงคำ","เชียงม่วน","ดอกคำใต้","ปง","แม่ใจ","ภูซาง","ภูกามยาว"],
-    "อุตรดิตถ์": ["เมืองอุตรดิตถ์","ตรอน","ท่าปลา","น้ำปาด","ฟากท่า","บ้านโคก","พิชัย","ลับแล","ทองแสนขัน"],
-    "พิษณุโลก": ["เมืองพิษณุโลก","นครไทย","ชาติตระการ","บางระกำ","บางกระทุ่ม","พรหมพิราม","วัดโบสถ์","วังทอง","เนินมะปราง"],
-    "สุโขทัย": ["เมืองสุโขทัย","บ้านด่านลานหอย","คีรีมาศ","กงไกรลาศ","ศรีสัชนาลัย","ศรีสำโรง","สวรรคโลก","ศรีนคร","ทุ่งเสลี่ยม"],
-    "พิจิตร": ["เมืองพิจิตร","วังทรายพูน","โพธิ์ประทับช้าง","ตะพานหิน","บางมูลนาก","โพทะเล","สามง่าม","ทับคล้อ","สากเหล็ก","บึงนาราง","ดงเจริญ","วชิรบารมี"],
-    "กำแพงเพชร": ["เมืองกำแพงเพชร","ไทรงาม","คลองลาน","ขาณุวรลักษบุรี","คลองขลุง","พรานกระต่าย","ลานกระบือ","ทรายทองวัฒนา","ปางศิลาทอง","บึงสามัคคี","โกสัมพีนคร"],
-    "ตาก": ["เมืองตาก","บ้านตาก","สามเงา","แม่ระมาด","ท่าสองยาง","แม่สอด","พบพระ","อุ้มผาง","วังเจ้า"],
-    "นครสวรรค์": ["เมืองนครสวรรค์","โกรกพระ","ชุมแสง","หนองบัว","บรรพตพิสัย","เก้าเลี้ยว","ตาคลี","ท่าตะโก","ไพศาลี","พยุหะคีรี","ลาดยาว","ตากฟ้า","แม่วงก์","แม่เปิน","ชุมตาบง"],
-    "อุทัยธานี": ["เมืองอุทัยธานี","ทัพทัน","สว่างอารมณ์","หนองฉาง","หนองขาหย่าง","บ้านไร่","ลานสัก","ห้วยคต"],
-    "เพชรบูรณ์": ["เมืองเพชรบูรณ์","ชนแดน","หล่มสัก","หล่มเก่า","วิเชียรบุรี","ศรีเทพ","หนองไผ่","บึงสามพัน","น้ำหนาว","วังโป่ง","เขาค้อ"]
-};
-
-/* ---------- Small reusable item for the feature list ---------- */
+/* ---------- Small reusable item ---------- */
 function FeatureItem({icon, children}) {
     return (
         <div className="flex items-center gap-3">
-      <span className="w-8 h-8 grid place-items-center rounded-full bg-mint/10 text-mint">
-        {icon}
-      </span>
+            <span className="w-8 h-8 grid place-items-center rounded-full bg-mint/10 text-mint">{icon}</span>
             <span className="heading text-sm text-black/80">{children}</span>
         </div>
     );
 }
 
-/* ---------------- Left promo (same as login), hidden below desktop ---------------- */
+/* ---------- Left promo (same as login) ---------- */
 function LeftHero() {
     return (
-        <motion.aside
-            initial={{opacity: 0, y: 24}}
-            animate={{opacity: 1, y: 0}}
-            transition={{duration: 0.5}}
-            className="hidden lg:flex flex-col justify-center px-8 xl:px-10"
-        >
+        <motion.aside initial={{opacity:0, y:24}} animate={{opacity:1, y:0}} transition={{duration:0.5}}
+                      className="hidden lg:flex flex-col justify-center px-8 xl:px-10">
             <div className="max-w-[420px]">
-                <h1 className="heading text-3xl xl:text-4xl mb-2">
-                    ใช้งานแอป <span className="text-mint">Kaset-Go</span>
-                </h1>
+                <h1 className="heading text-3xl xl:text-4xl mb-2">ใช้งานแอป <span className="text-mint">Kaset-Go</span></h1>
                 <p className="text-xl text-black/70 mb-8">The digital platform for farm-to-market sustainability.</p>
 
-                {/* promo art: center bubble + image avatars (farmer/buyer) */}
                 <div className="relative mb-8 h-44" aria-hidden>
-                    {/* center brand bubble */}
                     <div className="absolute left-1/3 top-1 w-40 h-40 rounded-full bg-mint/10 border border-mint/20 grid place-items-center">
-                        <div className="px-4 py-2 rounded-full bg-white shadow border text-mint heading">
-                            Kaset-Go
-                        </div>
+                        <div className="px-4 py-2 rounded-full bg-white shadow border text-mint heading">Kaset-Go</div>
                     </div>
-
-                    {/* LEFT avatar: เกษตรกร */}
                     <div className="absolute left-4 bottom-0 flex items-center gap-2">
                         <div className="w-14 h-14 rounded-full overflow-hidden ring-1 ring-black/10 shadow-sm bg-white">
-                            <img
-                                src={farmerImg}
-                                alt="เกษตรกร"
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                            />
+                            <img src={farmerImg} alt="เกษตรกร" className="w-full h-full object-cover" loading="lazy" />
                         </div>
-                        <span className="text-xs bg-white/90 backdrop-blur shadow px-2 py-1 rounded-full">
-              เกษตรกร
-            </span>
+                        <span className="text-xs bg-white/90 backdrop-blur shadow px-2 py-1 rounded-full">เกษตรกร</span>
                     </div>
-
-                    {/* RIGHT avatar: ผู้รับซื้อ/โรงงาน */}
                     <div className="absolute right-4 top-0 flex items-center gap-2">
-            <span className="text-xs bg-white/90 backdrop-blur shadow px-2 py-1 rounded-full">
-              ผู้รับซื้อ/โรงงาน
-            </span>
+                        <span className="text-xs bg-white/90 backdrop-blur shadow px-2 py-1 rounded-full">ผู้รับซื้อ/โรงงาน</span>
                         <div className="w-14 h-14 rounded-full overflow-hidden ring-1 ring-black/10 shadow-sm bg-white">
-                            <img
-                                src={buyerImg}
-                                alt="ผู้รับซื้อ/โรงงาน"
-                                className="w-full h-full object-contain"
-                                loading="lazy"
-                            />
+                            <img src={buyerImg} alt="ผู้รับซื้อ/โรงงาน" className="w-full h-full object-contain" loading="lazy" />
                         </div>
                     </div>
                 </div>
 
-                {/* ✅ Context-matching icons */}
                 <ul className="space-y-3">
-                    <FeatureItem icon={<UserPlus size={18} strokeWidth={1.8} />}>
-                        สมัครสมาชิก
-                    </FeatureItem>
-                    <FeatureItem icon={<MapPin size={18} strokeWidth={1.8} />}>
-                        โพสต์แปลง / ค้นหาแปลง
-                    </FeatureItem>
-                    <FeatureItem icon={<BadgeCheck size={18} strokeWidth={1.8} />}>
-                        ยืนยันตัวตนและตกลงงาน
-                    </FeatureItem>
-                    <FeatureItem icon={<Leaf size={18} strokeWidth={1.8} />}>
-                        รับรายได้/คาร์บอนเครดิต
-                    </FeatureItem>
+                    <FeatureItem icon={<UserPlus size={18} strokeWidth={1.8} />}>สมัครสมาชิก</FeatureItem>
+                    <FeatureItem icon={<MapPin size={18} strokeWidth={1.8} />}>โพสต์แปลง / ค้นหาแปลง</FeatureItem>
+                    <FeatureItem icon={<BadgeCheck size={18} strokeWidth={1.8} />}>ยืนยันตัวตนและตกลงงาน</FeatureItem>
+                    <FeatureItem icon={<Leaf size={18} strokeWidth={1.8} />}>รับรายได้/คาร์บอนเครดิต</FeatureItem>
                 </ul>
             </div>
         </motion.aside>
@@ -129,23 +59,25 @@ function LeftHero() {
 
 /* ---------------- Register Page ---------------- */
 export default function RegisterPage() {
-    const {register, sendOTP, login} = useApp();
     const nav = useNavigate();
+    const {
+        // API
+        sendOTP, register, login,
+        // OTP selectors (context-managed)
+        cooldown, canResendOtp,
+        // shared utils / data
+        onlyDigits,
+        northProvinces, amphoeOf
+    } = useApp();
+
     const [step, setStep] = useState(1);
     const [form, setForm] = useState({
-        phone: "",
-        firstName: "",
-        lastName: "",
-        dob: "",
-        email: "",
-        role: "farmer",
-        province: "",
-        district: ""
+        phone: "", firstName: "", lastName: "", dob: "", email: "",
+        role: "farmer", province: "", district: ""
     });
     const [otp, setOtp] = useState("");
     const [serverOtp, setServerOtp] = useState("");
     const [err, setErr] = useState("");
-    const [cooldown, setCooldown] = useState(0);
 
     // Terms modal
     const [showTerms, setShowTerms] = useState(false);
@@ -190,7 +122,6 @@ export default function RegisterPage() {
         setLastNameErr(NAME_RE.test(v) ? "" : "นามสกุลห้ามมีอักขระพิเศษ และต้องเป็นอักษรไทย/อังกฤษเท่านั้น");
     }, [form.lastName]);
 
-    const onlyDigits = (s) => (s || "").replace(/\D/g, "");
     const formatDobInput = (raw) => {
         const d = onlyDigits(raw).slice(0, 8); // DDMMYYYY
         if (!d) return "";
@@ -215,12 +146,6 @@ export default function RegisterPage() {
     }, [form.dob]);
 
     useEffect(() => {
-        if (cooldown <= 0) return;
-        const t = setInterval(() => setCooldown(c => c > 0 ? c - 1 : 0), 1000);
-        return () => clearInterval(t);
-    }, [cooldown]);
-
-    useEffect(() => {
         if (!showTerms) return;
         const el = termsBoxRef.current;
         if (!el) return;
@@ -240,31 +165,28 @@ export default function RegisterPage() {
 
     /* ---------- province/district validation + dependency ---------- */
     useEffect(() => {
+        const north = northProvinces();
         if (!form.province) setProvinceErr("เลือกจังหวัด");
-        else if (!NORTHERN_PROVINCES.includes(form.province)) setProvinceErr("เลือกได้เฉพาะจังหวัดในภาคเหนือ");
+        else if (!north.includes(form.province)) setProvinceErr("เลือกได้เฉพาะจังหวัดในภาคเหนือ");
         else setProvinceErr("");
 
         // reset district when province changes
-        setForm(prev => {
-            if (!prev.province || prev.province === form.province) return prev;
-            return { ...prev, district: "" };
-        });
+        setForm(prev => (prev.province && prev.province !== form.province) ? { ...prev, district: "" } : prev);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [form.province]);
 
     useEffect(() => {
         if (!form.district) { setDistrictErr("เลือกอำเภอ"); return; }
-        const list = AMPHE_MAP[form.province] || [];
+        const list = amphoeOf(form.province);
         setDistrictErr(list.includes(form.district) ? "" : "เลือกอำเภอในจังหวัดที่เลือก");
-    }, [form.province, form.district]);
+    }, [form.province, form.district, amphoeOf]);
 
     function doSendOtp() {
         setErr("");
         try {
-            const code = sendOTP(form.phone);
+            const code = sendOTP(form.phone);          // ⬅️ context triggers cooldown
             setServerOtp(code);
             setStep(2);
-            setCooldown(60);
             alert(`OTP (ทดสอบ): ${code}`);
         } catch (ex) {
             setErr(ex.message);
@@ -280,7 +202,6 @@ export default function RegisterPage() {
         if (firstNameErr || lastNameErr) { setErr("กรุณาตรวจสอบชื่อและนามสกุล"); return; }
         if (provinceErr) { setErr(provinceErr); return; }
         if (districtErr) { setErr(districtErr); return; }
-
         setShowTerms(true);
         setAcceptedTerms(false);
         setCanCheckTerms(false);
@@ -292,41 +213,27 @@ export default function RegisterPage() {
         setErr("");
         try {
             const payload = {
-                role: form.role,
-                firstName: form.firstName,
-                lastName: form.lastName,
-                dob: form.dob,
-                phone: form.phone,
-                email: form.email,
-                province: form.province,
-                district: form.district
+                role: form.role, firstName: form.firstName, lastName: form.lastName,
+                dob: form.dob, phone: form.phone, email: form.email,
+                province: form.province, district: form.district
             };
             const u = await register(payload);
-            await new Promise(r => setTimeout(r, 50));
-            await login({phone: form.phone, otp});
+            await login({ phone: form.phone, otp });
             nav(`/${u.role}-dashboard`);
         } catch (ex) {
             setErr(ex.message);
         }
     }
 
-    const amphoeOptions = form.province ? (AMPHE_MAP[form.province] || []) : [];
+    const amphoeOptions = form.province ? amphoeOf(form.province) : [];
 
     return (
         <section className="w-full min-h-svh bg-mint/5">
-            {/* One column on mobile/tablet; two columns on desktop — SAME as login */}
-            <div className="mx-auto max-w-[1400px] min-h-svh px-4 sm:px-6
-                      grid grid-cols-1 lg:[grid-template-columns:420px_minmax(0,_1fr)] gap-8">
-                {/* LEFT PROMO (hidden below lg) */}
+            <div className="mx-auto max-w-[1400px] min-h-svh px-4 sm:px-6 grid grid-cols-1 lg:[grid-template-columns:420px_minmax(0,_1fr)] gap-8">
                 <LeftHero />
 
-                {/* RIGHT: Register card (wider) */}
-                <motion.div
-                    className="flex items-center justify-center lg:justify-end py-10"
-                    initial={{opacity: 0, y: 24}}
-                    animate={{opacity: 1, y: 0}}
-                    transition={{duration: 0.45, ease: "easeInOut"}}
-                >
+                <motion.div className="flex items-center justify-center lg:justify-end py-10"
+                            initial={{opacity:0, y:24}} animate={{opacity:1, y:0}} transition={{duration:0.45, ease:"easeInOut"}}>
                     <Card className="w-full max-w-[560px] sm:max-w-[480px] lg:max-w-[560px] bg-white">
                         <h1 className="heading text-xl mb-4 text-center">สมัครสมาชิก</h1>
 
@@ -334,12 +241,8 @@ export default function RegisterPage() {
                             <form onSubmit={onSendOtp} className="space-y-3">
                                 <div>
                                     <label className="block text-sm heading mb-1">คุณคือใคร</label>
-                                    <select
-                                        className="w-full px-3 py-2 rounded-xl border"
-                                        value={form.role}
-                                        onChange={e => setForm({...form, role: e.target.value})}
-                                        required
-                                    >
+                                    <select className="w-full px-3 py-2 rounded-xl border" value={form.role}
+                                            onChange={e => setForm({...form, role: e.target.value})} required>
                                         <option value="farmer">เกษตรกร</option>
                                         <option value="buyer">ผู้รับซื้อ/โรงงาน</option>
                                     </select>
@@ -356,19 +259,15 @@ export default function RegisterPage() {
                                                 setForm({...form, firstName: sanitized});
                                             }}
                                             onKeyDown={(e) => {
-                                                const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
-                                                const isLetterOrSpace = /^[A-Za-zก-๙ ]$/.test(e.key);
-                                                if (!isLetterOrSpace && !allow.includes(e.key)) e.preventDefault();
+                                                const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                                                const ok = /^[A-Za-zก-๙ ]$/.test(e.key) || allow.includes(e.key);
+                                                if (!ok) e.preventDefault();
                                             }}
-                                            inputMode="text"
-                                            pattern="[A-Za-zก-๙\\s]{1,50}"
+                                            inputMode="text" pattern="[A-Za-zก-๙\\s]{1,50}"
                                             title="อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค ไม่เกิน 50 ตัวอักษร"
-                                            aria-invalid={!!firstNameErr}
-                                            aria-describedby="firstNameHelp"
-                                            required
+                                            aria-invalid={!!firstNameErr} aria-describedby="firstNameHelp" required
                                         />
-                                        <p id="firstNameHelp"
-                                           className={`text-xs mt-1 ${firstNameErr ? 'text-tangerine-red' : 'muted'}`}>
+                                        <p id="firstNameHelp" className={`text-xs mt-1 ${firstNameErr ? 'text-tangerine-red' : 'muted'}`}>
                                             {firstNameErr || 'อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค'}
                                         </p>
                                     </div>
@@ -382,19 +281,15 @@ export default function RegisterPage() {
                                                 setForm({...form, lastName: sanitized});
                                             }}
                                             onKeyDown={(e) => {
-                                                const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
-                                                const isLetterOrSpace = /^[A-Za-zก-๙ ]$/.test(e.key);
-                                                if (!isLetterOrSpace && !allow.includes(e.key)) e.preventDefault();
+                                                const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
+                                                const ok = /^[A-Za-zก-๙ ]$/.test(e.key) || allow.includes(e.key);
+                                                if (!ok) e.preventDefault();
                                             }}
-                                            inputMode="text"
-                                            pattern="[A-Za-zก-๙\\s]{1,50}"
+                                            inputMode="text" pattern="[A-Za-zก-๙\\s]{1,50}"
                                             title="อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค ไม่เกิน 50 ตัวอักษร"
-                                            aria-invalid={!!lastNameErr}
-                                            aria-describedby="lastNameHelp"
-                                            required
+                                            aria-invalid={!!lastNameErr} aria-describedby="lastNameHelp" required
                                         />
-                                        <p id="lastNameHelp"
-                                           className={`text-xs mt-1 ${lastNameErr ? 'text-tangerine-red' : 'muted'}`}>
+                                        <p id="lastNameHelp" className={`text-xs mt-1 ${lastNameErr ? 'text-tangerine-red' : 'muted'}`}>
                                             {lastNameErr || 'อนุญาตเฉพาะอักษรไทย/อังกฤษและเว้นวรรค'}
                                         </p>
                                     </div>
@@ -403,51 +298,37 @@ export default function RegisterPage() {
                                 <div>
                                     <label className="block text-sm heading mb-1">วัน/เดือน/ปี (พ.ศ.)</label>
                                     <input
-                                        type="text"
-                                        inputMode="numeric"
-                                        maxLength={10}
+                                        type="text" inputMode="numeric" maxLength={10}
                                         className={`w-full px-3 py-2 rounded-xl border ${dobErr ? 'border-tangerine-red' : ''}`}
                                         value={form.dob}
                                         onChange={e => setForm({...form, dob: formatDobInput(e.target.value)})}
                                         onKeyDown={(e) => {
-                                            const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
+                                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
                                             if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
                                         }}
                                         placeholder="เช่น 12/08/2548 (วัน/เดือน/ปี)"
-                                        aria-describedby="dobHelp"
-                                        aria-invalid={!!dobErr}
-                                        required
+                                        aria-describedby="dobHelp" aria-invalid={!!dobErr} required
                                     />
-                                    <p id="dobHelp"
-                                       className={`text-xs mt-1 ${dobErr ? 'text-tangerine-red' : 'muted'}`}>{dobErr || 'กรอกเป็นรูปแบบ DD/MM/YYYY (พ.ศ.)'}</p>
+                                    <p id="dobHelp" className={`text-xs mt-1 ${dobErr ? 'text-tangerine-red' : 'muted'}`}>
+                                        {dobErr || 'กรอกเป็นรูปแบบ DD/MM/YYYY (พ.ศ.)'}
+                                    </p>
                                 </div>
 
                                 <div>
                                     <label className="block text-sm heading mb-1">เบอร์โทรศัพท์</label>
                                     <input
-                                        type="tel"
-                                        inputMode="numeric"
-                                        pattern="0[0-9]{9}"
+                                        type="tel" inputMode="numeric" pattern="0[0-9]{9}" maxLength={10}
                                         title="กรอกหมายเลขโทรศัพท์ 10 หลัก และต้องขึ้นต้นด้วย 0 เช่น 0812345678"
-                                        maxLength={10}
                                         className={`w-full px-3 py-2 rounded-xl border ${phoneErr ? 'border-tangerine-red' : ''}`}
                                         value={form.phone}
-                                        onChange={e => {
-                                            const v = (e.target.value || '').replace(/\D/g, '').slice(0, 10);
-                                            setForm({...form, phone: v});
-                                        }}
+                                        onChange={e => setForm({...form, phone: onlyDigits(e.target.value).slice(0,10)})}
                                         onKeyDown={(e) => {
-                                            const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
+                                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
                                             if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
                                         }}
-                                        onInvalid={(e) => {
-                                            e.target.setCustomValidity('รูปแบบไม่ถูกต้อง: ต้องขึ้นต้นด้วย 0 และมี 10 หลัก เช่น 0812345678');
-                                        }}
-                                        onInput={(e) => { e.target.setCustomValidity(''); }}
-                                        placeholder="เช่น 0812345678"
-                                        aria-invalid={!!phoneErr}
-                                        aria-describedby="phoneHelp"
-                                        required
+                                        onInvalid={(e) => e.target.setCustomValidity('รูปแบบไม่ถูกต้อง: ต้องขึ้นต้นด้วย 0 และมี 10 หลัก เช่น 0812345678')}
+                                        onInput={(e) => e.target.setCustomValidity('')}
+                                        placeholder="เช่น 0812345678" aria-invalid={!!phoneErr} aria-describedby="phoneHelp" required
                                     />
                                     <p id="phoneHelp" className={`text-xs mt-1 ${phoneErr ? 'text-tangerine-red' : 'muted'}`}>
                                         {phoneErr || 'กรอกหมายเลขโทรศัพท์ 10 หลัก เช่น 0812345678'}
@@ -462,14 +343,10 @@ export default function RegisterPage() {
                                             className={`w-full px-3 py-2 rounded-xl border ${provinceErr ? 'border-tangerine-red' : ''}`}
                                             value={form.province}
                                             onChange={e => setForm({...form, province: e.target.value})}
-                                            aria-invalid={!!provinceErr}
-                                            aria-describedby="provinceHelp"
-                                            required
+                                            aria-invalid={!!provinceErr} aria-describedby="provinceHelp" required
                                         >
                                             <option value="">เลือกจังหวัด</option>
-                                            {NORTHERN_PROVINCES.map(p => (
-                                                <option key={p} value={p}>{p}</option>
-                                            ))}
+                                            {northProvinces().map(p => <option key={p} value={p}>{p}</option>)}
                                         </select>
                                         <p id="provinceHelp" className={`text-xs mt-1 ${provinceErr ? 'text-tangerine-red' : 'muted'}`}>
                                             {provinceErr || 'เลือกได้เฉพาะจังหวัดในภาคเหนือ'}
@@ -482,14 +359,10 @@ export default function RegisterPage() {
                                             value={form.district}
                                             onChange={e => setForm({...form, district: e.target.value})}
                                             disabled={!form.province}
-                                            aria-invalid={!!districtErr}
-                                            aria-describedby="districtHelp"
-                                            required
+                                            aria-invalid={!!districtErr} aria-describedby="districtHelp" required
                                         >
                                             <option value="">{form.province ? "เลือกอำเภอ" : "เลือกจังหวัดก่อน"}</option>
-                                            {(AMPHE_MAP[form.province] || []).map(a => (
-                                                <option key={a} value={a}>{a}</option>
-                                            ))}
+                                            {amphoeOptions.map(a => <option key={a} value={a}>{a}</option>)}
                                         </select>
                                         <p id="districtHelp" className={`text-xs mt-1 ${districtErr ? 'text-tangerine-red' : 'muted'}`}>
                                             {districtErr || (form.province ? 'เลือกอำเภอที่อยู่ในจังหวัดที่เลือก' : 'โปรดเลือกจังหวัดก่อน')}
@@ -500,9 +373,7 @@ export default function RegisterPage() {
                                 <div>
                                     <label className="block text-sm heading mb-1">อีเมล (ไม่บังคับ)</label>
                                     <input
-                                        type="email"
-                                        inputMode="email"
-                                        autoComplete="email"
+                                        type="email" inputMode="email" autoComplete="email"
                                         pattern="[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
                                         title="รูปแบบอีเมล เช่น name@example.com"
                                         className={`w-full px-3 py-2 rounded-xl border ${emailErr ? 'border-tangerine-red' : ''}`}
@@ -512,13 +383,11 @@ export default function RegisterPage() {
                                             setForm({...form, email: sanitized});
                                         }}
                                         onKeyDown={(e) => {
-                                            const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
+                                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
                                             const ok = /[A-Za-z0-9@._%+\-]/.test(e.key) || allow.includes(e.key);
                                             if (!ok) e.preventDefault();
                                         }}
-                                        aria-invalid={!!emailErr}
-                                        aria-describedby="emailHelp"
-                                        placeholder="name@example.com"
+                                        aria-invalid={!!emailErr} aria-describedby="emailHelp" placeholder="name@example.com"
                                     />
                                     <p id="emailHelp" className={`text-xs mt-1 ${emailErr ? 'text-tangerine-red' : 'muted'}`}>
                                         {emailErr || 'ใช้อักษร a–z, 0–9 และ . _ % + - เท่านั้น'}
@@ -542,55 +411,44 @@ export default function RegisterPage() {
 
                         {step === 2 && (
                             <form onSubmit={onVerify} className="space-y-3">
-                                <div className="muted text-sm">
-                                    ส่งรหัส OTP ไปที่ <b className="text-avocado">{form.phone}</b>
-                                </div>
+                                <div className="muted text-sm">ส่งรหัส OTP ไปที่ <b className="text-avocado">{form.phone}</b></div>
                                 <div>
                                     <label className="block text-sm heading mb-1">กรอกรหัส OTP</label>
                                     <input
-                                        type="text"
-                                        inputMode="numeric"
-                                        pattern="[0-9]{6}"
-                                        title="กรอกรหัส OTP 6 หลัก"
-                                        maxLength={6}
+                                        type="text" inputMode="numeric" pattern="[0-9]{6}" title="กรอกรหัส OTP 6 หลัก" maxLength={6}
                                         className="w-full px-3 py-2 rounded-xl border"
                                         value={otp}
                                         onChange={e => setOtp(onlyDigits(e.target.value).slice(0, 6))}
                                         onKeyDown={(e) => {
-                                            const allow = ['Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'Tab', 'Home', 'End'];
+                                            const allow = ['Backspace','Delete','ArrowLeft','ArrowRight','Tab','Home','End'];
                                             if (!/^\d$/.test(e.key) && !allow.includes(e.key)) e.preventDefault();
                                         }}
-                                        onPaste={(e) => {
-                                            e.preventDefault();
-                                            setOtp(onlyDigits(e.clipboardData.getData('text')).slice(0, 6));
-                                        }}
-                                        onInvalid={(e) => { e.target.setCustomValidity('กรอกรหัส OTP ให้ครบ 6 หลัก (ตัวเลขเท่านั้น)'); }}
-                                        onInput={(e) => { e.target.setCustomValidity(''); }}
-                                        placeholder="เช่น 123456"
-                                        required
+                                        onPaste={(e) => { e.preventDefault(); setOtp(onlyDigits(e.clipboardData.getData('text')).slice(0, 6)); }}
+                                        onInvalid={(e) => e.target.setCustomValidity('กรอกรหัส OTP ให้ครบ 6 หลัก (ตัวเลขเท่านั้น)')}
+                                        onInput={(e) => e.target.setCustomValidity('')}
+                                        placeholder="เช่น 123456" required
                                     />
                                     <p className="text-xs muted mt-1">กรอกตัวเลข 6 หลักเท่านั้น (ทดสอบ: {serverOtp})</p>
                                 </div>
+
                                 {err && <p className="text-sm text-tangerine-red">{err}</p>}
+
                                 <button className="w-full px-4 py-2 rounded-xl bg-charcoal text-white font-semibold hover:opacity-95">
                                     ยืนยัน & เข้าใช้งาน
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={cooldown > 0}
+                                    disabled={!canResendOtp}
                                     onClick={() => {
                                         try {
                                             const code = sendOTP(form.phone);
                                             setServerOtp(code);
-                                            setCooldown(60);
                                             alert(`OTP (ทดสอบ): ${code}`);
-                                        } catch (e) {
-                                            setErr(e.message);
-                                        }
+                                        } catch (e) { setErr(e.message); }
                                     }}
-                                    className={`w-full mt-2 px-4 py-2 rounded-xl border ${cooldown > 0 ? "text-black/40 border-black/10 cursor-not-allowed" : "text-mint border-mint hover:bg-mint/10"}`}
+                                    className={`w-full mt-2 px-4 py-2 rounded-xl border ${!canResendOtp ? "text-black/40 border-black/10 cursor-not-allowed" : "text-mint border-mint hover:bg-mint/10"}`}
                                 >
-                                    {cooldown > 0 ? `ขอ OTP ใหม่ (${cooldown}s)` : "ขอ OTP ใหม่"}
+                                    {canResendOtp ? "ขอ OTP ใหม่" : `ขอ OTP ใหม่ (${cooldown}s)`}
                                 </button>
                             </form>
                         )}
@@ -601,26 +459,10 @@ export default function RegisterPage() {
             {/* Terms Modal */}
             {showTerms && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center">
-                    {/* Backdrop */}
-                    <motion.div
-                        initial={{opacity: 0}}
-                        animate={{opacity: 1}}
-                        exit={{opacity: 0}}
-                        transition={{duration: 0.2, ease: "easeOut"}}
-                        className="absolute inset-0 bg-black/40"
-                        onClick={() => setShowTerms(false)}
-                    />
-                    {/* Panel */}
-                    <motion.div
-                        initial={{opacity: 0, y: 24}}
-                        animate={{opacity: 1, y: 0}}
-                        exit={{opacity: 0, y: 12}}
-                        transition={{duration: 0.24, ease: "easeOut"}}
-                        className="relative z-10 w-[92vw] max-w-lg rounded-2xl bg-white shadow-xl border border-black/10 p-4"
-                    >
-                        <div className="heading text-lg mb-2">
-                            นโยบายความเป็นส่วนตัว (Privacy Policy) & ข้อตกลงการใช้งาน (Terms of Service)
-                        </div>
+                    <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{duration:0.2}} className="absolute inset-0 bg-black/40" onClick={() => setShowTerms(false)} />
+                    <motion.div initial={{opacity:0, y:24}} animate={{opacity:1, y:0}} transition={{duration:0.24}}
+                                className="relative z-10 w-[92vw] max-w-lg rounded-2xl bg-white shadow-xl border border-black/10 p-4">
+                        <div className="heading text-lg mb-2">นโยบายความเป็นส่วนตัว (Privacy Policy) & ข้อตกลงการใช้งาน (Terms of Service)</div>
                         <div ref={termsBoxRef} className="h-56 overflow-y-auto rounded-xl border p-3 text-sm leading-relaxed space-y-3">
                             {/* (เนื้อหานโยบายแบบย่อ) */}
                             <div>
@@ -634,6 +476,7 @@ export default function RegisterPage() {
                                         <li><span className="font-medium">ข้อมูลการติดต่อ:</span> ข้อซักถาม, ข้อเสนอแนะ, การสื่อสารกับทีมงาน Kaset Go</li>
                                     </ul>
                                 </div>
+
                                 <div className="mt-2">
                                     <div className="font-medium">2. วัตถุประสงค์ในการใช้ข้อมูล</div>
                                     <ul className="list-disc pl-5 space-y-1 mt-1">
@@ -644,6 +487,7 @@ export default function RegisterPage() {
                                         <li>เพื่อส่งข้อมูล ข่าวสาร โปรโมชั่น และกิจกรรมที่เกี่ยวข้องกับ Kaset Go (เลือกยกเลิกได้)</li>
                                     </ul>
                                 </div>
+
                                 <div className="mt-2">
                                     <div className="font-medium">3. การแบ่งปันข้อมูล</div>
                                     <ul className="list-disc pl-5 space-y-1 mt-1">
@@ -652,6 +496,7 @@ export default function RegisterPage() {
                                         <li>หน่วยงานที่มีอำนาจตามกฎหมาย</li>
                                     </ul>
                                 </div>
+
                                 <div className="mt-2">
                                     <div className="font-medium">4. สิทธิของผู้ใช้</div>
                                     <ul className="list-disc pl-5 space-y-1 mt-1">
@@ -660,6 +505,7 @@ export default function RegisterPage() {
                                         <li>ถอนความยินยอมด้านการตลาด</li>
                                     </ul>
                                 </div>
+
                                 <div className="mt-2">
                                     <div className="font-medium">5. ความปลอดภัยข้อมูล</div>
                                     <div className="mt-1">ใช้มาตรการทางเทคนิคและการจัดการเพื่อปกป้องข้อมูล ไม่จำหน่ายข้อมูลให้บุคคลที่สาม</div>
@@ -678,29 +524,15 @@ export default function RegisterPage() {
                                 <p className="mt-2">โปรดเลื่อนอ่านข้อความจนสุดเพื่อเปิดใช้งานการยอมรับ</p>
                             </div>
                         </div>
-
                         <div className="mt-3 flex items-start gap-2">
-                            <input
-                                id="acceptTerms"
-                                type="checkbox"
-                                className="mt-1"
-                                disabled={!canCheckTerms}
-                                checked={acceptedTerms}
-                                onChange={e => setAcceptedTerms(e.target.checked)}
-                            />
-                            <label htmlFor="acceptTerms" className={`text-sm ${canCheckTerms ? '' : 'text-black/40'}`}>
-                                ติ๊กถูก: ฉันยอมรับและเริ่มใช้งาน
-                            </label>
+                            <input id="acceptTerms" type="checkbox" className="mt-1" disabled={!canCheckTerms}
+                                   checked={acceptedTerms} onChange={e => setAcceptedTerms(e.target.checked)} />
+                            <label htmlFor="acceptTerms" className={`text-sm ${canCheckTerms ? '' : 'text-black/40'}`}>ติ๊กถูก: ฉันยอมรับและเริ่มใช้งาน</label>
                         </div>
-
                         <div className="mt-3 grid grid-cols-2 gap-2">
                             <button type="button" className="btn-secondary" onClick={() => setShowTerms(false)}>ยกเลิก</button>
-                            <button
-                                type="button"
-                                className={`btn-primary ${acceptedTerms ? '' : 'opacity-50 cursor-not-allowed'}`}
-                                disabled={!acceptedTerms}
-                                onClick={() => { setShowTerms(false); doSendOtp(); }}
-                            >
+                            <button type="button" className={`btn-primary ${acceptedTerms ? '' : 'opacity-50 cursor-not-allowed'}`}
+                                    disabled={!acceptedTerms} onClick={() => { setShowTerms(false); doSendOtp(); }}>
                                 ยอมรับและรับรหัส OTP
                             </button>
                         </div>

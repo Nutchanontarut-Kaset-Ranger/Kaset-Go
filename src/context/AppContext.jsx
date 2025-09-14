@@ -1,5 +1,5 @@
 // src/context/AppContext.jsx
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { calculateTVERCreditProfit } from "../lib/carbon";
 
 /* -------------------- Mock Seed & Local Storage Helpers -------------------- */
@@ -128,38 +128,109 @@ function ensureDefaultAvatars(input) {
     };
 }
 
+/* -------------------- Legacy → Current Schema Migration -------------------- */
+/**
+ * รองรับสคีมาเก่า:
+ *  - buyersById: { [id]: { id, displayName, ... } }
+ *  - jobsById:   { [id]: { id, buyerId, ... } }
+ *  - carbonHistory[uid]: [{ id, ts, amount, type, buyerId?, buyerName?, jobId?, ... }]
+ * ผลลัพธ์: รวมเข้า users[] (role="buyer"), jobs[], คง carbonHistory แต่ backfill id/name/ts ให้เรียบร้อย
+ */
+function migrateLegacyDb(input) {
+    const db = input && typeof input === "object" ? { ...input } : {};
+
+    // Ensure base containers
+    db.users = Array.isArray(db.users) ? db.users.slice() : [];
+    db.jobs  = Array.isArray(db.jobs)  ? db.jobs.slice()  : [];
+    db.carbonHistory = db.carbonHistory && typeof db.carbonHistory === "object" ? { ...db.carbonHistory } : {};
+
+    // 1) buyersById -> users (role=buyer)
+    if (db.buyersById && typeof db.buyersById === "object") {
+        const buyers = Object.values(db.buyersById);
+        for (const b of buyers) {
+            const id = String(b?.id || "").trim();
+            if (!id) continue;
+            const exists = db.users.some((u) => u.id === id);
+            if (!exists) {
+                db.users.push({
+                    id,
+                    role: "buyer",
+                    name: b.displayName || b.nameTH || b.name || b.fullName || b.companyName || b.orgName || "ผู้รับซื้อ",
+                    phone: b.phone || "",
+                    avatar: DEFAULT_AVATAR,
+                    verified: "unverified"
+                });
+            }
+        }
+        // หมายเหตุ: ไม่ลบ buyersById เผื่อส่วนอื่นยังอ้างอิง (ไม่กระทบ FE)
+    }
+
+    // 2) jobsById -> jobs[]
+    if (db.jobsById && typeof db.jobsById === "object") {
+        const js = Object.values(db.jobsById);
+        for (const j of js) {
+            const id = String(j?.id || "").trim();
+            if (!id) continue;
+            const exists = db.jobs.some((x) => x.id === id);
+            if (!exists) db.jobs.push({ ...j });
+        }
+        // ไม่ลบ jobsById เพื่อความปลอดภัย
+    }
+
+    // 3) normalize carbonHistory rows
+    const jobsIndex = db.jobs.reduce((acc, j) => { if (j?.id) acc[j.id] = j; return acc; }, {});
+    const usersIndex = db.users.reduce((acc, u) => { if (u?.id) acc[u.id] = u; return acc; }, {});
+
+    for (const uid of Object.keys(db.carbonHistory)) {
+        const list = Array.isArray(db.carbonHistory[uid]) ? db.carbonHistory[uid] : [];
+        db.carbonHistory[uid] = list.map((r) => {
+            const row = { ...r };
+
+            // ts → number
+            row.ts = typeof row.ts === "number" ? row.ts : (Date.parse(row.ts) || Date.now());
+
+            // หา job (ถ้ามี)
+            const job = row.jobId ? jobsIndex[row.jobId] : null;
+
+            // เติม buyerId/farmerId จาก job หากหาย
+            if (job) {
+                if (!row.buyerId && job.buyerId) row.buyerId = job.buyerId;
+                if (!row.farmerId && job.farmerId) row.farmerId = job.farmerId;
+            }
+
+            // เติมชื่อ (ถ้าหาย)
+            if (!row.buyerName && row.buyerId) {
+                row.buyerName = usersIndex[row.buyerId]?.name || row.buyerName;
+            }
+            if (!row.farmerName && row.farmerId) {
+                row.farmerName = usersIndex[row.farmerId]?.name || row.farmerName;
+            }
+
+            // รักษากติกา sign: earn = บวก, spend = ลบ (ถ้ามี type)
+            if (typeof row.amount === "number" && typeof row.type === "string") {
+                const t = row.type.toLowerCase();
+                if (t === "earn" && row.amount < 0) row.amount = Math.abs(row.amount);
+                if (t === "spend" && row.amount > 0) row.amount = -Math.abs(row.amount);
+            }
+
+            return row;
+        });
+    }
+
+    return ensureDefaultAvatars(db);
+}
+
 function loadDB() {
     const exists = localStorage.getItem(DBKEY);
-    if (exists) return ensureDefaultAvatars(JSON.parse(exists));
+    if (exists) {
+        const raw = JSON.parse(exists);
+        // ★ migrate legacy → current + เติม avatar
+        return migrateLegacyDb(ensureDefaultAvatars(raw));
+    }
 
+    // seed เดิมของโปรเจ็กต์
     const db = {
-        users: [
-            {
-                id: "u1",
-                role: "farmer",
-                name: "สมชาย เกษตรดี",
-                phone: "0800000001",
-                avatar: DEFAULT_AVATAR,
-                verified: "unverified"
-            },
-            {
-                id: "u2",
-                role: "provider",
-                name: "วิชัย บริการ",
-                phone: "0800000002",
-                avatar: DEFAULT_AVATAR,
-                ratings: [5, 4.5, 4.2],
-                verified: "unverified"
-            },
-            {
-                id: "u3",
-                role: "buyer",
-                name: "โรงงาน A",
-                phone: "0800000003",
-                avatar: DEFAULT_AVATAR,
-                verified: "unverified"
-            }
-        ],
+        users: [ /* ... เดิม ... */ ],
         fields: [],
         offers: [],
         jobs: [],
@@ -167,11 +238,12 @@ function loadDB() {
         chats: [],
         carbonWallet: {},
         carbonHistory: {},
-        verificationRequests: [], // KYC requests
-        otp: {} // phone -> code
+        verificationRequests: [],
+        otp: {}
     };
     localStorage.setItem(DBKEY, JSON.stringify(db));
-    return ensureDefaultAvatars(db);
+    // ★ เผื่อไฟล์ seed เก่า, เรียก migrate ด้วย
+    return migrateLegacyDb(ensureDefaultAvatars(db));
 }
 
 function saveDB(db) { localStorage.setItem(DBKEY, JSON.stringify(db)); }
@@ -188,6 +260,9 @@ export const JOB_STATUS = {
     WAIT_PAYMENT: "WAIT_PAYMENT",
     COMPLETED: "COMPLETED"
 };
+
+/* Utils for fecth data pagination */
+const sortDescByTime = (a, b) => (b?.updatedAt || b?.createdAt || 0) - (a?.updatedAt || a?.createdAt || 0);
 
 /* -------------------- Context -------------------- */
 const AppCtx = createContext(null);
@@ -1063,6 +1138,103 @@ export function AppProvider({ children }) {
             return { ...prev, offers, fields };
         });
     }
+    // ---- Getters สะดวกใช้ซ้ำ ----
+    const getUserById  = useCallback((id) => (db.users  || []).find((u) => u.id === id) || null, [db.users]);
+    const getFieldById = useCallback((id) => (db.fields || []).find((f) => f.id === id) || null, [db.fields]);
+    // ---- Extra getters/helpers for display names & enriched objects ----
+    const getJobById = useCallback(
+        (id) => (db.jobs || []).find((j) => j.id === id) || null,
+        [db.jobs]
+    );
+
+// Resolve a userId to a readable display name (fallback in Thai)
+    const displayName = useCallback(
+        (userId, fallback = "ไม่ทราบชื่อ") => {
+            if (!userId) return fallback;
+            const u = (db.users || []).find((x) => x.id === userId);
+            const name = (u?.name && String(u.name).trim()) || "";
+            return name || fallback;
+        },
+        [db.users]
+    );
+
+// Build a job object with friendly names for participants + field name
+    const enrichJob = useCallback(
+        (j) => {
+            if (!j) return null;
+            const field = getFieldById(j.fieldId);
+            return {
+                ...j,
+                buyerName: displayName(j.buyerId),
+                farmerName: displayName(j.farmerId),
+                providerName: displayName(j.providerId),
+                fieldName: field?.name || `แปลง ${j.fieldId?.slice(-4) || ""}`
+            };
+        },
+        [displayName, getFieldById]
+    );
+
+// Carbon history enriched with names for ‘ให้คะแนนเกษตรกร’ / Carbon Credit pages
+    const getCarbonHistoryEnriched = useCallback(
+        (uid) => {
+            const rows = (db.carbonHistory?.[uid] || []);
+            return rows.map((rec) => {
+                const job = getJobById(rec.jobId);
+                const field = job ? getFieldById(job.fieldId) : null;
+
+                // ★ Fallback logic: ใช้ของใน rec ถ้ามี ไม่งั้นดึงจาก job/users
+                const buyerId   = rec.buyerId   ?? job?.buyerId   ?? null;
+                const farmerId  = rec.farmerId  ?? job?.farmerId  ?? null;
+                const providerId= rec.providerId?? job?.providerId?? null;
+
+                const buyerName    = rec.buyerName    || displayName(buyerId);
+                const farmerName   = rec.farmerName   || displayName(farmerId);
+                const providerName = rec.providerName || displayName(providerId);
+
+                const fieldName = field?.name || (job?.fieldId ? `แปลง ${job.fieldId.slice(-4)}` : "");
+
+                // ★ type fallback (รองรับสคีมาเก่า): หากไม่มี type ให้เดาจาก amount (>=0 = earn)
+                const type = rec.type || ((typeof rec.amount === "number" && rec.amount >= 0) ? "earn" : "spend");
+
+                return {
+                    ...rec, // <— คงค่าดิบไว้ก่อน
+                    type,
+                    buyerId, farmerId, providerId,
+                    buyerName, farmerName, providerName,
+                    fieldName
+                };
+            });
+        },
+        [db.carbonHistory, getJobById, getFieldById, displayName]
+    );
+
+    // ---- Pagination defaults ----
+    const PAGE_SIZE_DEFAULT = 3;   // ค่าเริ่มต้น 3 รายการต่อหน้า
+    const PAGE_WINDOW = 5;         // แสดงเลขหน้าทีละ 5
+
+
+// ---- API: ดึง "งานเสร็จสิ้น" ของผู้ซื้อแบบแบ่งหน้า ----
+    const fetchCompletedJobsForBuyer = useCallback(
+        async ({ buyerId, page = 1, pageSize = PAGE_SIZE_DEFAULT } = {}) => {
+            if (!buyerId) {
+                return { items: [], page: 1, pageSize, total: 0, totalPages: 1 };
+            }
+            const doneStatus = JOB_STATUS?.COMPLETED || "COMPLETED";
+            const list = (db.jobs || [])
+                .filter((j) => j.buyerId === buyerId && j.status === doneStatus)
+                .slice()
+                .sort((a, b) => (b?.updatedAt || b?.createdAt || 0) - (a?.updatedAt || a?.createdAt || 0));
+
+            const total = list.length;
+            const totalPages = Math.max(1, Math.ceil(total / pageSize));
+            const safePage = Math.min(Math.max(1, page), totalPages);
+            const start = (safePage - 1) * pageSize;
+            const items = list.slice(start, start + pageSize).map(enrichJob); // << add names here
+
+            return { items, page: safePage, pageSize, total, totalPages };
+        },
+        [db.jobs, JOB_STATUS, enrichJob]
+    );
 
     /* -------------------- Provider: Jobs -------------------- */
     function listOpenJobs() {
@@ -1146,6 +1318,11 @@ export function AppProvider({ children }) {
 
     const value = {
         db, setDb, user, setUser, ui,
+        getUserById, getFieldById,
+        displayName,
+        getJobById,
+        enrichJob,
+        getCarbonHistoryEnriched,
         openChat, closeChat, openNotif, closeNotif,
         setProfileModal, setRatingModal, setCreditPopup,
         sendOTP, register, login, logout,
@@ -1181,6 +1358,7 @@ export function AppProvider({ children }) {
 
         // Buyer
         listMarketFields, myOfferOn, createOrUpdateOffer, cancelOffer, buyerPay,
+        fetchCompletedJobsForBuyer, PAGE_SIZE_DEFAULT, PAGE_WINDOW, getUserById, getFieldById,
 
         // Provider
         listOpenJobs, acceptJob, finishJob, providerDecline, providerCheckin, providerAddPhoto, avgProvider, rateProvider,

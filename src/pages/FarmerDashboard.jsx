@@ -4,13 +4,13 @@
 // - accessible labels, keyboard-friendly flows
 // - no external charts; uses CSS conic-gradient for progress
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {useNavigate} from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import Card from "../components/Card.jsx";
 import RatingModal from "../components/RatingModal.jsx";
 import StarRating from "../components/StarRating.jsx";
-import { useApp } from "../context/AppContext.jsx";
+import {useApp} from "../context/AppContext.jsx";
 
 /* ---------------------------- Small utilities ---------------------------- */
 const cx = (...s) => s.filter(Boolean).join(" ");
@@ -42,7 +42,7 @@ const formatNumber = (n) => Number(n || 0).toLocaleString();
 const formatKg = (n) => (Number.isFinite(Number(n)) && Number(n) > 0 ? `${Number(n).toLocaleString()} กก.` : "-");
 
 /* ---------------------------- Reusable UI bits ---------------------------- */
-const Pill = ({ tone = "neutral", children }) => {
+const Pill = ({tone = "neutral", children}) => {
     const tones = {
         neutral: "bg-black/5 text-charcoal/80 border-black/10",
         good: "bg-emerald-50 text-emerald-700 border-emerald-200",
@@ -50,10 +50,11 @@ const Pill = ({ tone = "neutral", children }) => {
         danger: "bg-rose-50 text-rose-700 border-rose-200",
         mint: "bg-mint/15 text-avocado border-mint/30",
     };
-    return <span className={cx("inline-flex items-center px-2 py-0.5 rounded-lg text-xs border", tones[tone])}>{children}</span>;
+    return <span
+        className={cx("inline-flex items-center px-2 py-0.5 rounded-lg text-xs border", tones[tone])}>{children}</span>;
 };
 
-const Section = ({ title, subtitle, right, children }) => (
+const Section = ({title, subtitle, right, children}) => (
     <Card className="p-4">
         <div className="flex items-start md:items-center justify-between gap-3">
             <div>
@@ -66,8 +67,21 @@ const Section = ({ title, subtitle, right, children }) => (
     </Card>
 );
 
-const Stat = ({ label, value, hint }) => (
-    <div className="rounded-2xl bg-white border border-black/10 p-4">
+const Stat = ({label, value, hint, onInfo}) => (
+    <div className="relative rounded-2xl bg-white border border-black/10 p-4">
+        {typeof onInfo === "function" && (
+            <button
+                type="button"
+                onClick={onInfo}
+                aria-label={`ข้อมูล: ${label}`}
+                title="ข้อมูล"
+                className="absolute top-2 right-2 inline-flex items-center justify-center h-6 w-6 rounded-full
+                           border border-black/10 bg-black/5 text-[12px] text-charcoal/70
+                           hover:bg-black/10 focus:outline-none focus:ring-2 focus:ring-mint/50"
+            >
+                i
+            </button>
+        )}
         <div className="text-xs text-charcoal/60">{label}</div>
         <div className="mt-1 text-2xl font-semibold">{value}</div>
         {hint && <div className="mt-0.5 text-[12px] text-charcoal/60">{hint}</div>}
@@ -75,7 +89,7 @@ const Stat = ({ label, value, hint }) => (
 );
 
 /** ProgressDonut – CSS conic-gradient ring (no SVG, no canvas) */
-const ProgressDonut = ({ value = 0, size = 140, ring = 12, color = "#54BE8C", bg = "#E5E7EB", label = "" }) => {
+const ProgressDonut = ({value = 0, size = 140, ring = 12, color = "#54BE8C", bg = "#E5E7EB", label = ""}) => {
     const pct = Math.max(0, Math.min(100, Math.round(value)));
     const style = {
         width: size,
@@ -87,10 +101,10 @@ const ProgressDonut = ({ value = 0, size = 140, ring = 12, color = "#54BE8C", bg
     };
     return (
         <div className="relative" aria-label={`${label ? label + " " : ""}${pct}%`}>
-            <div style={style} />
+            <div style={style}/>
             <div
                 className="absolute inset-0 m-auto bg-white rounded-full grid place-items-center"
-                style={{ width: size - ring * 2, height: size - ring * 2 }}
+                style={{width: size - ring * 2, height: size - ring * 2}}
             >
                 <div className="text-[12px] text-charcoal/60">{label}</div>
                 <div className="text-3xl font-extrabold text-avocado">{pct}%</div>
@@ -100,12 +114,14 @@ const ProgressDonut = ({ value = 0, size = 140, ring = 12, color = "#54BE8C", bg
 };
 
 /* Simple Modal used here; independent from the previous file */
-const Modal = React.memo(function Modal({ open, onClose, children, maxWidth = "max-w-md", center = true }) {
+const Modal = React.memo(function Modal({open, onClose, children, maxWidth = "max-w-md", center = true}) {
     if (!open) return null;
     return (
-        <div className={`fixed inset-0 z-50 ${center ? "flex items-center justify-center" : "flex items-end md:items-center md:justify-center"}`}>
-            <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-            <div className={`relative z-10 w-[92vw] ${maxWidth} rounded-2xl bg-white shadow-2xl border border-black/10 p-4`}>{children}</div>
+        <div
+            className={`fixed inset-0 z-50 ${center ? "flex items-center justify-center" : "flex items-end md:items-center md:justify-center"}`}>
+            <div className="absolute inset-0 bg-black/40" onClick={onClose}/>
+            <div
+                className={`relative z-10 w-[92vw] ${maxWidth} rounded-2xl bg-white shadow-2xl border border-black/10 p-4`}>{children}</div>
         </div>
     );
 });
@@ -135,10 +151,11 @@ export default function FarmerDashboardV2() {
         banks,
         filePolicies,
         validateUpload,
+        displayName,
     } = useApp();
 
     const navigate = useNavigate();
-
+    const [carbonInfoOpen, setCarbonInfoOpen] = useState(false);
     /* Data slices */
     const fields = listFieldsByFarmer(user.id);
     const myCompletedJobs = useMemo(
@@ -151,7 +168,7 @@ export default function FarmerDashboardV2() {
         const arr = (db.jobs || [])
             .filter((j) => j.farmerId === user.id && j.rating && j.rating.buyerToFarmer != null)
             .map((j) => Number(j.rating.buyerToFarmer) || 0);
-        return { count: arr.length, avg: arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0 };
+        return {count: arr.length, avg: arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0};
     }, [db.jobs, user.id]);
 
     const nextPickup = useMemo(() => {
@@ -191,11 +208,17 @@ export default function FarmerDashboardV2() {
             if (unit && farmer) valueTHB += farmer * unit;
         }
 
-        return { credits, valueTHB };
+        return {credits, valueTHB};
     }, [myCompletedJobs]);
 
-    const fmtCreditsShort = (x) => Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " tCO₂e";
-    const fmtTHB2 = (x) => Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " บาท";
+    const fmtCreditsShort = (x) => Number(x || 0).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }) + " tCO₂e";
+    const fmtTHB2 = (x) => Number(x || 0).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }) + " บาท";
 
     /* Filters */
     const [filterStatus, setFilterStatus] = useState("CURRENT"); // CURRENT | IN_PROGRESS | COMPLETED
@@ -215,6 +238,45 @@ export default function FarmerDashboardV2() {
         else keep.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
         return keep;
     }, [fields, filterStatus, sortKey, JOB_STATUS, jobByField]);
+
+    // --- Scroll sizing for fields list (show scrollbar when > 4) ---
+    const fieldsListRef = useRef(null);
+    const [fieldsListMaxH, setFieldsListMaxH] = useState(null);
+
+    const recomputeFieldsListMaxH = useCallback(() => {
+        const el = fieldsListRef.current;
+        if (!el) return;
+
+        if (filteredFields.length <= 4) {
+            setFieldsListMaxH(null);
+            return;
+        }
+
+        const cs = getComputedStyle(el);
+        const rowGap = parseFloat(cs.rowGap || "0") || 0;
+
+        // รวมความสูงของการ์ด 4 ใบแรก + ช่องว่างระหว่างแถว
+        const items = Array.from(el.children).slice(0, 4);
+        if (!items.length) {
+            setFieldsListMaxH(null);
+            return;
+        }
+
+        let h = 0;
+        items.forEach((c, i) => {
+            h += c.getBoundingClientRect().height;
+            if (i < items.length - 1) h += rowGap;
+        });
+
+        setFieldsListMaxH(Math.ceil(h));
+    }, [filteredFields]);
+
+    useLayoutEffect(() => {
+        recomputeFieldsListMaxH();
+        const onR = () => recomputeFieldsListMaxH();
+        window.addEventListener("resize", onR);
+        return () => window.removeEventListener("resize", onR);
+    }, [recomputeFieldsListMaxH]);
 
     /* Completed jobs ordering (desc) for selector */
     const completedOrdered = useMemo(() => {
@@ -252,7 +314,7 @@ export default function FarmerDashboardV2() {
         carbon?.results?.totalCreditsGenerated ?? 0
     );
     const farmerCredits = Number(carbon?.allocation?.farmer ?? 0);
-    const buyerCredits  = Number(
+    const buyerCredits = Number(
         carbon?.allocation?.buyer ?? (totalCredits > 0 ? Math.max(totalCredits - farmerCredits, 0) : 0)
     );
     const farmerPct = totalCredits > 0 ? (farmerCredits / totalCredits) * 100 : 0;
@@ -263,11 +325,11 @@ export default function FarmerDashboardV2() {
     const fin = carbon?.financials || null;
 
     const fmtTCO2e = (x) =>
-        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 })} tCO₂e`;
-    const fmtTHB   = (x) =>
-        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} บาท`;
-    const fmtTons  = (x) =>
-        `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ตันแห้ง`;
+        `${Number(x || 0).toLocaleString(undefined, {minimumFractionDigits: 4, maximumFractionDigits: 4})} tCO₂e`;
+    const fmtTHB = (x) =>
+        `${Number(x || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} บาท`;
+    const fmtTons = (x) =>
+        `${Number(x || 0).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} ตันแห้ง`;
 
     const carbonRatePct = useMemo(() => {
         const r = Number(selectedCompleted?.carbonSaleRate);
@@ -295,24 +357,24 @@ export default function FarmerDashboardV2() {
         (e, key) => {
             const f = e.target.files?.[0] || null;
             if (!f) {
-                setKycForm((prev) => ({ ...prev, [`${key}File`]: null }));
+                setKycForm((prev) => ({...prev, [`${key}File`]: null}));
                 return;
             }
-            const res = typeof validateUpload === "function" ? validateUpload(f, key) : { ok: true };
+            const res = typeof validateUpload === "function" ? validateUpload(f, key) : {ok: true};
             if (!res.ok) {
                 setVerifyError(res.reason || "ไฟล์ไม่ผ่านเงื่อนไขที่กำหนด");
                 e.target.value = "";
-                setKycForm((prev) => ({ ...prev, [`${key}File`]: null }));
+                setKycForm((prev) => ({...prev, [`${key}File`]: null}));
                 return;
             }
             setVerifyError("");
-            setKycForm((prev) => ({ ...prev, [`${key}File`]: f }));
+            setKycForm((prev) => ({...prev, [`${key}File`]: f}));
         },
         [validateUpload]
     );
 
     /* Add / Edit / Delete field */
-    const [form, setForm] = useState({ name: "", materialType: "", materialForm: "", weightKg: "" });
+    const [form, setForm] = useState({name: "", materialType: "", materialForm: "", weightKg: ""});
     const isAddValid = !!form.materialType && !!form.materialForm && /^\d+$/.test(form.weightKg) && Number(form.weightKg) > 0;
 
     const [editOpen, setEditOpen] = useState(false);
@@ -333,7 +395,7 @@ export default function FarmerDashboardV2() {
         setEditOpen(true);
     };
 
-    const [confirmDelete, setConfirmDelete] = useState({ open: false, field: null, text: "" });
+    const [confirmDelete, setConfirmDelete] = useState({open: false, field: null, text: ""});
     const canDelete = confirmDelete.text.trim() === "ลบ";
 
     /* Helpers */
@@ -365,11 +427,14 @@ export default function FarmerDashboardV2() {
         <DashboardLayout title="">
             {/* Sticky verification CTA — back to RED */}
             {verifyStatus !== "verified" && (
-                <div className="sticky top-0 z-30 -mx-3 md:-mx-6 px-3 md:px-6 pt-3 bg-gradient-to-r from-rose-100 via-white to-rose-100 backdrop-blur border-b border-rose-200">
+                <div
+                    className="sticky top-0 z-30 -mx-3 md:-mx-6 px-3 md:px-6 pt-3 bg-gradient-to-r from-rose-100 via-white to-rose-100 backdrop-blur border-b border-rose-200">
                     <div className="flex items-start md:items-center gap-3 py-3">
                         <div className="min-w-0">
                             <div className="font-semibold text-rose-800">ยืนยันตัวตนเพื่อใช้งานได้เต็มรูปแบบ</div>
-                            <div className="text-sm text-charcoal/70">เพิ่มความน่าเชื่อถือ • รับข้อเสนอมากขึ้น • โอนเงินไว</div>
+                            <div className="text-sm text-charcoal/70">เพิ่มความน่าเชื่อถือ • รับข้อเสนอมากขึ้น •
+                                โอนเงินไว
+                            </div>
                         </div>
                         <div className="ml-auto">
                             <button className="btn-danger px-4 py-2 text-sm" onClick={() => setVerifyOpen(true)}>
@@ -383,21 +448,23 @@ export default function FarmerDashboardV2() {
             {/* Profile strip */}
             <Card className="mt-3 p-4">
                 <div className="flex items-center gap-4">
-                    <img src={user.avatar} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-white shadow" />
+                    <img src={user.avatar} alt=""
+                         className="h-14 w-14 rounded-full object-cover ring-2 ring-white shadow"/>
                     <div className="min-w-0">
                         <div className="text-xs text-charcoal/60">{new Date().toLocaleDateString("th-TH")}</div>
                         <div className="flex items-center gap-2 flex-wrap">
                             <div className="text-lg font-semibold truncate">{user.name || "เกษตรกร"}</div>
-                            <Pill tone={verifyStatus === "verified" ? "mint" : verifyStatus === "pending" ? "warn" : "neutral"}>
+                            <Pill
+                                tone={verifyStatus === "verified" ? "mint" : verifyStatus === "pending" ? "warn" : "neutral"}>
                                 {verifyStatus === "verified" ? "ยืนยันแล้ว" : verifyStatus === "pending" ? "กำลังตรวจสอบ" : "ยังไม่ยืนยัน"}
                             </Pill>
                             {/* CHANGED: rating display -> stars like buyer dashboard */}
                             {ratingStats.count > 0 && (
-                                <StarRating value={Number(ratingStats.avg) || 0} count={ratingStats.count} size="sm" />
+                                <StarRating value={Number(ratingStats.avg) || 0} count={ratingStats.count} size="sm"/>
                             )}
                         </div>
                         <div className="text-sm text-charcoal/70 mt-0.5 truncate">
-                            {user?.province || "-"} • {user?.district || "-"}
+                            จังหวัด: {user?.province || "-"} อำเภอ: {user?.district || "-"}
                         </div>
                     </div>
                     <div className="ml-auto flex gap-2">
@@ -413,15 +480,17 @@ export default function FarmerDashboardV2() {
 
             {/* KPIs */}
             <div className="mt-3 grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <Stat label="แปลงทั้งหมด" value={`${formatNumber(kpiFields)} แปลง`} />
-                <Stat label="งานเสร็จ" value={`${formatNumber(kpiJobs)} งาน`} />
-                <Stat label="รายได้รวม" value={`${formatNumber(kpiIncome)} บาท`} />
+                <Stat label="แปลงทั้งหมด" value={`${formatNumber(kpiFields)} แปลง`}/>
+                <Stat label="งานเสร็จ" value={`${formatNumber(kpiJobs)} งาน`}/>
+                <Stat label="รายได้รวม" value={`${formatNumber(kpiIncome)} บาท`}/>
 
                 {/* ใหม่: คาร์บอนเครดิตรวมของเกษตรกร */}
                 <Stat
                     label="คาร์บอนเครดิตรวม"
                     value={fmtCreditsShort(carbonTotals.credits)}
-                    hint={carbonTotals.valueTHB > 0 ? `≈ ${fmtTHB2(carbonTotals.valueTHB)}` : "-"}
+                 //   hint={carbonTotals.valueTHB > 0 ? `≈ ${fmtTHB2(carbonTotals.valueTHB)}` : "-"}
+                    onInfo={() => setCarbonInfoOpen(true)}
+                    hint={"แตะ i เพื่อดูความหมาย"}
                 />
             </div>
 
@@ -459,24 +528,35 @@ export default function FarmerDashboardV2() {
                             const ch4kg = Number(carbon?.componentsKgCO2e?.CH4 ?? 0);
                             const n2okg = Number(carbon?.componentsKgCO2e?.N2O ?? 0);
 
-                            const fmtTCO2e = (x) => `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 4, maximumFractionDigits: 4 })} tCO₂e`;
-                            const fmtTons  = (x) => `${Number(x || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ตันแห้ง`;
+                            const fmtTCO2e = (x) => `${Number(x || 0).toLocaleString(undefined, {
+                                minimumFractionDigits: 4,
+                                maximumFractionDigits: 4
+                            })} tCO₂e`;
+                            const fmtTons = (x) => `${Number(x || 0).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2
+                            })} ตันแห้ง`;
 
                             return carbon && totalCredits > 0 ? (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div className="flex items-center justify-center">
-                                        <ProgressDonut value={farmerPct} label="ส่วนของเกษตรกร" />
+                                        <ProgressDonut value={farmerPct} label="ส่วนของเกษตรกร"/>
                                     </div>
                                     <div className="grid gap-2 content-center text-sm">
-                                        <div><span className="text-charcoal/60">ประเภท:</span> {fieldOf(selectedCompleted).materialType || "ไม่ระบุ"}</div>
-                                        <div><span className="text-charcoal/60">รูปแบบ:</span> {fieldOf(selectedCompleted).materialForm || "ไม่ระบุ"}</div>
+                                        <div><span
+                                            className="text-charcoal/60">ประเภท:</span> {fieldOf(selectedCompleted).materialType || "ไม่ระบุ"}
+                                        </div>
+                                        <div><span
+                                            className="text-charcoal/60">รูปแบบ:</span> {fieldOf(selectedCompleted).materialForm || "ไม่ระบุ"}
+                                        </div>
                                         <div>
-                                            <span className="text-charcoal/60">น้ำหนักสด:</span> {formatKg(fieldOf(selectedCompleted).weightKg)}
-                                            {dryWeightTons ? <span className="text-charcoal/60"> • แห้ง: {fmtTons(dryWeightTons)}</span> : null}
+                                            <span
+                                                className="text-charcoal/60">น้ำหนักสด:</span> {formatKg(fieldOf(selectedCompleted).weightKg)}
+                                            {dryWeightTons ? <span
+                                                className="text-charcoal/60"> • แห้ง: {fmtTons(dryWeightTons)}</span> : null}
                                         </div>
 
-                                        <hr className="my-1 border-black/10" />
-
+                                        <hr className="my-1 border-black/10"/>
 
 
                                         {/* แสดงเฉพาะของเกษตรกร */}
@@ -489,7 +569,8 @@ export default function FarmerDashboardV2() {
 
                                         {(ch4kg || n2okg) ? (
                                             <div className="text-[12px] text-charcoal/60">
-                                                CH₄: {(ch4kg/1000).toFixed(3)} tCO₂e • N₂O: {(n2okg/1000).toFixed(3)} tCO₂e
+                                                CH₄: {(ch4kg / 1000).toFixed(3)} tCO₂e •
+                                                N₂O: {(n2okg / 1000).toFixed(3)} tCO₂e
                                             </div>
                                         ) : null}
 
@@ -500,11 +581,13 @@ export default function FarmerDashboardV2() {
                                 </div>
                             ) : (
                                 <div className="text-charcoal/70">
-                                    งานนี้ยังไม่มีผลคำนวณคาร์บอนเครดิต หรือเครดิตรวมเป็น 0 — เมื่อระบบปิดงานพร้อมข้อมูลครบถ้วน จะสรุปให้ที่นี่
+                                    งานนี้ยังไม่มีผลคำนวณคาร์บอนเครดิต หรือเครดิตรวมเป็น 0 —
+                                    เมื่อระบบปิดงานพร้อมข้อมูลครบถ้วน จะสรุปให้ที่นี่
                                 </div>
                             );
                         })() : (
-                            <div className="text-charcoal/70">ยังไม่มีข้อมูลคาร์บอนเครดิต — เมื่อมีงานเสร็จจะสรุปให้ที่นี่</div>
+                            <div className="text-charcoal/70">ยังไม่มีข้อมูลคาร์บอนเครดิต —
+                                เมื่อมีงานเสร็จจะสรุปให้ที่นี่</div>
                         )}
                     </Section>
                 </div>
@@ -513,14 +596,20 @@ export default function FarmerDashboardV2() {
                     <Section
                         title="กำหนดการรับชีวมวล"
                         subtitle="งานถัดไป"
-                        right={nextPickup && <Pill tone={nextPickup.pickup?.confirmedByFarmer ? "mint" : "warn"}>{nextPickup.pickup?.confirmedByFarmer ? "ยืนยันแล้ว" : "รอยืนยัน"}</Pill>}
+                        right={nextPickup && <Pill
+                            tone={nextPickup.pickup?.confirmedByFarmer ? "mint" : "warn"}>{nextPickup.pickup?.confirmedByFarmer ? "ยืนยันแล้ว" : "รอยืนยัน"}</Pill>}
                     >
                         {nextPickup ? (
                             <div className="text-sm grid gap-2">
-                                <div><span className="text-charcoal/60">วันเวลา:</span> {new Date(nextPickup.pickup.when).toLocaleString("th-TH")}</div>
-                                <div><span className="text-charcoal/60">แปลง:</span> {displayLocation(db.fields.find((f) => f.id === nextPickup.fieldId))}</div>
+                                <div><span
+                                    className="text-charcoal/60">วันเวลา:</span> {new Date(nextPickup.pickup.when).toLocaleString("th-TH")}
+                                </div>
+                                <div><span
+                                    className="text-charcoal/60">ผู้รับซื้อ:</span> {displayName(nextPickup?.buyerId, "-")}
+                                </div>
                                 {!nextPickup.pickup?.confirmedByFarmer && (
-                                    <button className="btn-primary px-3 py-2 w-fit" onClick={() => farmerConfirmPickup({ jobId: nextPickup.id })}>
+                                    <button className="btn-primary px-3 py-2 w-fit"
+                                            onClick={() => farmerConfirmPickup({jobId: nextPickup.id})}>
                                         ยืนยันนัดรับ
                                     </button>
                                 )}
@@ -538,11 +627,12 @@ export default function FarmerDashboardV2() {
                 subtitle={`รวม ${filteredFields.length} แปลง`}
                 right={
                     <div className="flex items-center gap-2">
-                        <div className="inline-flex rounded-xl border border-black/10 p-0.5 bg-white" role="tablist" aria-label="ตัวกรองสถานะแปลง">
+                        <div className="inline-flex rounded-xl border border-black/10 p-0.5 bg-white" role="tablist"
+                             aria-label="ตัวกรองสถานะแปลง">
                             {[
-                                { key: "CURRENT", label: "ปัจจุบัน" },
-                                { key: "IN_PROGRESS", label: "กำลังทำ" },
-                                { key: "COMPLETED", label: "เสร็จแล้ว" },
+                                {key: "CURRENT", label: "ปัจจุบัน"},
+                                {key: "IN_PROGRESS", label: "กำลังทำ"},
+                                {key: "COMPLETED", label: "เสร็จแล้ว"},
                             ].map((b) => (
                                 <button
                                     key={b.key}
@@ -573,7 +663,15 @@ export default function FarmerDashboardV2() {
                 {filteredFields.length === 0 ? (
                     <div className="text-charcoal/70 text-sm">ยังไม่มีแปลง — เพิ่มแปลงใหม่ด้านล่าง</div>
                 ) : (
-                    <div className="grid gap-3">
+                    <div
+                        ref={fieldsListRef}
+                        className={cx("grid gap-3 overflow-x-hidden overscroll-contain", filteredFields.length > 4 && "overflow-y-auto pr-1")}
+                        style={filteredFields.length > 4 && fieldsListMaxH ? {
+                            maxHeight: fieldsListMaxH,
+                            scrollbarGutter: "stable"
+                        } : undefined}
+                        aria-label="รายการแปลงของฉัน"
+                    >
                         {filteredFields.map((f) => {
                             const j = db.jobs.find((j) => j.fieldId === f.id) || null;
                             const locked = isLockedByJob(f.id) || f.status === "COMPLETED" || f.status === "LOCKED";
@@ -589,23 +687,29 @@ export default function FarmerDashboardV2() {
                                     <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
                                         <div className="min-w-0">
                                             <div className="font-medium">
-                                                {user?.name || "-"} • {displayLocation(f)}
+                                                เกษตรกร: {user?.name || "-"}
                                             </div>
-                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-charcoal/70">
+                                            <div
+                                                className="mt-1 flex flex-wrap items-center gap-2 text-sm text-charcoal/70">
                                                 {f.materialType && <Pill tone="neutral">ประเภท: {f.materialType}</Pill>}
                                                 {f.materialForm && <Pill tone="neutral">รูปแบบ: {f.materialForm}</Pill>}
-                                                {f.weightKg && <Pill tone="neutral">น้ำหนัก: {formatKg(f.weightKg)}</Pill>}
-                                                {!f.materialType && f.area != null && <Pill tone="neutral">พื้นที่ {f.area} ไร่</Pill>}
-                                                {!f.materialForm && f.crop && <Pill tone="neutral">ชีวมวล {f.crop} ตัน</Pill>}
+                                                {f.weightKg &&
+                                                    <Pill tone="neutral">น้ำหนัก: {formatKg(f.weightKg)}</Pill>}
+                                                {!f.materialType && f.area != null &&
+                                                    <Pill tone="neutral">พื้นที่ {f.area} ไร่</Pill>}
+                                                {!f.materialForm && f.crop &&
+                                                    <Pill tone="neutral">ชีวมวล {f.crop} ตัน</Pill>}
                                             </div>
                                             <div className="mt-2 text-sm">
                                                 {j ? (
                                                     <div className="inline-flex items-center gap-2">
                                                         <span className="text-charcoal/60">สถานะ:</span>
-                                                        <Pill tone={j.status === JOB_STATUS.COMPLETED ? "mint" : "neutral"}>{stepMap[j.status] || "-"}</Pill>
+                                                        <Pill
+                                                            tone={j.status === JOB_STATUS.COMPLETED ? "mint" : "neutral"}>{stepMap[j.status] || "-"}</Pill>
                                                     </div>
                                                 ) : (
-                                                    <span className="text-charcoal/60 text-[12px]">เพิ่มข้อมูลแปลงเพื่อรับข้อเสนอ</span>
+                                                    <span
+                                                        className="text-charcoal/60 text-[12px]">เพิ่มข้อมูลแปลงเพื่อรับข้อเสนอ</span>
                                                 )}
                                             </div>
                                         </div>
@@ -628,7 +732,11 @@ export default function FarmerDashboardV2() {
                                                     locked ? "border-gray-300 text-gray-400 cursor-not-allowed opacity-50" : "border-rose-300 text-rose-600 hover:bg-rose-50"
                                                 )}
                                                 title={locked ? "ลบไม่ได้" : "ลบแปลงนี้"}
-                                                onClick={() => !locked && setConfirmDelete({ open: true, field: f, text: "" })}
+                                                onClick={() => !locked && setConfirmDelete({
+                                                    open: true,
+                                                    field: f,
+                                                    text: ""
+                                                })}
                                             >
                                                 ลบ
                                             </button>
@@ -649,15 +757,21 @@ export default function FarmerDashboardV2() {
                                                         const count = ratedJobs.length;
                                                         const avg = count ? ratedJobs.reduce((acc, x) => acc + Number(x.rating.farmerToBuyer || 0), 0) / count : 0;
                                                         return (
-                                                            <div key={o.id} className="grid grid-cols-1 md:grid-cols-[1fr,auto,auto] items-center gap-2 md:gap-4 border rounded-md p-2">
+                                                            <div key={o.id}
+                                                                 className="grid grid-cols-1 md:grid-cols-[1fr,auto,auto] items-center gap-2 md:gap-4 border rounded-md p-2">
                                                                 <div className="min-w-0">
-                                                                    <div className="font-medium truncate">{buyer.name}</div>
+                                                                    <div
+                                                                        className="font-medium truncate">{buyer.name}</div>
                                                                     {/* CHANGED: buyer rating -> stars */}
                                                                     <div className="text-[12px] text-charcoal/70">
-                                                                        {count > 0 ? <StarRating value={avg} count={count} size="xs" /> : "ยังไม่มีคะแนน"}
+                                                                        {count > 0 ?
+                                                                            <StarRating value={avg} count={count}
+                                                                                        size="xs"/> : "ยังไม่มีคะแนน"}
                                                                     </div>
                                                                 </div>
-                                                                <div className="text-right font-semibold text-avocado">{o.price.toLocaleString()} บาท</div>
+                                                                <div
+                                                                    className="text-right font-semibold text-avocado">{o.price.toLocaleString()} บาท
+                                                                </div>
                                                                 <div className="flex gap-2 justify-end">
                                                                     <button
                                                                         className="btn-secondary px-3 py-1.5 text-sm"
@@ -668,10 +782,12 @@ export default function FarmerDashboardV2() {
                                                                     >
                                                                         คุย
                                                                     </button>
-                                                                    <button className="btn-primary px-3 py-1.5 text-sm" onClick={() => confirmOffer(f.id, o.id)}>
+                                                                    <button className="btn-primary px-3 py-1.5 text-sm"
+                                                                            onClick={() => confirmOffer(f.id, o.id)}>
                                                                         ยืนยัน
                                                                     </button>
-                                                                    <button className="btn-danger px-3 py-1.5 text-sm" onClick={() => rejectOffer(o.id)}>
+                                                                    <button className="btn-danger px-3 py-1.5 text-sm"
+                                                                            onClick={() => rejectOffer(o.id)}>
                                                                         ยกเลิก
                                                                     </button>
                                                                 </div>
@@ -689,7 +805,7 @@ export default function FarmerDashboardV2() {
                                                 // CHANGED: show stars like buyer dashboard
                                                 <div className="flex items-center gap-2 text-xs">
                                                     <span className="muted">ให้คะแนนแล้ว:</span>
-                                                    <StarRating value={Number(j.rating.farmerToBuyer) || 0} size="sm" />
+                                                    <StarRating value={Number(j.rating.farmerToBuyer) || 0} size="sm"/>
                                                 </div>
                                             ) : (
                                                 <button
@@ -699,7 +815,7 @@ export default function FarmerDashboardV2() {
                                                             title: "ให้คะแนนผู้รับซื้อ",
                                                             subtitle: "เลือกจำนวนดาว",
                                                             initialScore: 5,
-                                                            onSave: (score) => rateBuyer({ jobId: j.id, score }),
+                                                            onSave: (score) => rateBuyer({jobId: j.id, score}),
                                                         })
                                                     }
                                                 >
@@ -716,11 +832,12 @@ export default function FarmerDashboardV2() {
 
                 {/* Add Field */}
                 <div className="mt-4">
-                    <form onSubmit={(e) => e.preventDefault()} className="mx-auto w-full max-w-3xl grid gap-2 md:grid-cols-4">
+                    <form onSubmit={(e) => e.preventDefault()}
+                          className="mx-auto w-full max-w-3xl grid gap-2 md:grid-cols-4">
                         <select
                             className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
                             value={form.materialType}
-                            onChange={(e) => setForm((s) => ({ ...s, materialType: e.target.value }))}
+                            onChange={(e) => setForm((s) => ({...s, materialType: e.target.value}))}
                             aria-label="เลือกประเภท (สด/แห้ง)"
                             title="เลือกประเภท"
                         >
@@ -732,7 +849,7 @@ export default function FarmerDashboardV2() {
                         <select
                             className="px-3 py-2 rounded-xl border border-black/10 bg-white text-sm hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
                             value={form.materialForm}
-                            onChange={(e) => setForm((s) => ({ ...s, materialForm: e.target.value }))}
+                            onChange={(e) => setForm((s) => ({...s, materialForm: e.target.value}))}
                             aria-label="เลือกรูปแบบ (อัดก้อน/เต็มต้น)"
                             title="เลือกรูปแบบ"
                         >
@@ -752,11 +869,15 @@ export default function FarmerDashboardV2() {
                                 placeholder="น้ำหนัก"
                                 inputMode="numeric"
                                 value={form.weightKg}
-                                onChange={(e) => setForm((s) => ({ ...s, weightKg: (e.target.value || "").replace(/\D/g, "") }))}
+                                onChange={(e) => setForm((s) => ({
+                                    ...s,
+                                    weightKg: (e.target.value || "").replace(/\D/g, "")
+                                }))}
                                 aria-label="น้ำหนัก (กิโลกรัม)"
                                 title="น้ำหนัก (กิโลกรัม)"
                             />
-                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-black/60">กก.</span>
+                            <span
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-black/60">กก.</span>
                         </div>
 
                         <button
@@ -775,7 +896,7 @@ export default function FarmerDashboardV2() {
                                     crop: undefined,
                                     province: undefined,
                                 });
-                                setForm({ name: "", materialType: "", materialForm: "", weightKg: "" });
+                                setForm({name: "", materialType: "", materialForm: "", weightKg: ""});
                             }}
                         >
                             เพิ่มแปลงใหม่
@@ -789,12 +910,16 @@ export default function FarmerDashboardV2() {
             <Modal open={editOpen} onClose={() => setEditOpen(false)} maxWidth="max-w-md">
                 <div className="font-semibold mb-2">แก้ไขแปลง</div>
                 <div className="grid gap-2">
-                    <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.materialType || ""} onChange={(e) => setEditTarget((t) => ({ ...t, materialType: e.target.value }))}>
+                    <select className="px-3 py-2 rounded-xl border border-black/10"
+                            value={editTarget?.materialType || ""}
+                            onChange={(e) => setEditTarget((t) => ({...t, materialType: e.target.value}))}>
                         <option value="">เลือกประเภท</option>
                         <option value="สด">สด</option>
                         <option value="แห้ง">แห้ง</option>
                     </select>
-                    <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.materialForm || ""} onChange={(e) => setEditTarget((t) => ({ ...t, materialForm: e.target.value }))}>
+                    <select className="px-3 py-2 rounded-xl border border-black/10"
+                            value={editTarget?.materialForm || ""}
+                            onChange={(e) => setEditTarget((t) => ({...t, materialForm: e.target.value}))}>
                         <option value="">เลือกรูปแบบ</option>
                         <option value="อัดก้อน">อัดก้อน</option>
                         <option value="เต็มต้น">เต็มต้น</option>
@@ -804,7 +929,7 @@ export default function FarmerDashboardV2() {
                         placeholder="น้ำหนัก (กิโลกรัม)"
                         inputMode="numeric"
                         value={editTarget?.weightKg || ""}
-                        onChange={(e) => setEditTarget((t) => ({ ...t, weightKg: sanitizeInt(e.target.value) }))}
+                        onChange={(e) => setEditTarget((t) => ({...t, weightKg: sanitizeInt(e.target.value)}))}
                     />
                     {/* legacy fields if new spec not provided */}
                     {!editTarget?.materialType && !editTarget?.materialForm && (
@@ -814,16 +939,18 @@ export default function FarmerDashboardV2() {
                                 placeholder="พื้นที่ (ไร่)"
                                 inputMode="numeric"
                                 value={editTarget?.area || ""}
-                                onChange={(e) => setEditTarget((t) => ({ ...t, area: sanitizeInt(e.target.value) }))}
+                                onChange={(e) => setEditTarget((t) => ({...t, area: sanitizeInt(e.target.value)}))}
                             />
                             <input
                                 className="px-3 py-2 rounded-xl border border-black/10"
                                 placeholder="พืช/ชีวมวล (ตัน)"
                                 inputMode="numeric"
                                 value={editTarget?.crop || ""}
-                                onChange={(e) => setEditTarget((t) => ({ ...t, crop: sanitizeInt(e.target.value) }))}
+                                onChange={(e) => setEditTarget((t) => ({...t, crop: sanitizeInt(e.target.value)}))}
                             />
-                            <select className="px-3 py-2 rounded-xl border border-black/10" value={editTarget?.province || ""} onChange={(e) => setEditTarget((t) => ({ ...t, province: e.target.value }))}>
+                            <select className="px-3 py-2 rounded-xl border border-black/10"
+                                    value={editTarget?.province || ""}
+                                    onChange={(e) => setEditTarget((t) => ({...t, province: e.target.value}))}>
                                 <option value="">เลือกจังหวัด</option>
                                 {provinces().map((p) => (
                                     <option key={p} value={p}>
@@ -860,7 +987,11 @@ export default function FarmerDashboardV2() {
                                         crop: undefined,
                                         province: undefined,
                                     });
-                                else updateField(t.id, { area: Number(t.area), crop: String(t.crop), province: t.province });
+                                else updateField(t.id, {
+                                    area: Number(t.area),
+                                    crop: String(t.crop),
+                                    province: t.province
+                                });
                                 setEditOpen(false);
                             } catch (e) {
                                 setEditError(e.message || "บันทึกไม่สำเร็จ");
@@ -873,7 +1004,8 @@ export default function FarmerDashboardV2() {
             </Modal>
 
             {/* Confirm Delete Modal */}
-            <Modal open={confirmDelete.open} onClose={() => setConfirmDelete({ open: false, field: null, text: "" })} maxWidth="max-w-sm">
+            <Modal open={confirmDelete.open} onClose={() => setConfirmDelete({open: false, field: null, text: ""})}
+                   maxWidth="max-w-sm">
                 <div className="font-semibold mb-2">ยืนยันการลบแปลง</div>
                 <p className="text-sm text-charcoal/70">
                     พิมพ์ <b className="text-rose-600">ลบ</b> เพื่อยืนยันการลบ “{confirmDelete.field?.name || "-"}”
@@ -881,12 +1013,13 @@ export default function FarmerDashboardV2() {
                 <input
                     autoFocus
                     value={confirmDelete.text}
-                    onChange={(e) => setConfirmDelete((s) => ({ ...s, text: e.target.value }))}
+                    onChange={(e) => setConfirmDelete((s) => ({...s, text: e.target.value}))}
                     placeholder="พิมพ์: ลบ"
                     className="mt-3 w-full px-3 py-2 rounded-xl border border-black/10 focus:outline-none focus:ring-2 focus:ring-mint/60"
                 />
                 <div className="mt-4 flex items-center justify-end gap-2">
-                    <button className="btn-secondary px-3 py-2" onClick={() => setConfirmDelete({ open: false, field: null, text: "" })}>
+                    <button className="btn-secondary px-3 py-2"
+                            onClick={() => setConfirmDelete({open: false, field: null, text: ""})}>
                         ยกเลิก
                     </button>
                     <button
@@ -895,7 +1028,7 @@ export default function FarmerDashboardV2() {
                         onClick={() => {
                             if (!confirmDelete.field) return;
                             removeField(confirmDelete.field.id);
-                            setConfirmDelete({ open: false, field: null, text: "" });
+                            setConfirmDelete({open: false, field: null, text: ""});
                         }}
                     >
                         ลบแปลง
@@ -916,7 +1049,10 @@ export default function FarmerDashboardV2() {
                             pattern="\\d*"
                             maxLength={13}
                             value={kycForm.idNumber}
-                            onChange={(e) => setKycForm((f) => ({ ...f, idNumber: (e.target.value || "").replace(/\D/g, "") }))}
+                            onChange={(e) => setKycForm((f) => ({
+                                ...f,
+                                idNumber: (e.target.value || "").replace(/\D/g, "")
+                            }))}
                         />
                     </div>
                     <div>
@@ -924,7 +1060,7 @@ export default function FarmerDashboardV2() {
                         <select
                             className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
                             value={kycForm.bankName}
-                            onChange={(e) => setKycForm((f) => ({ ...f, bankName: e.target.value }))}
+                            onChange={(e) => setKycForm((f) => ({...f, bankName: e.target.value}))}
                         >
                             <option value="">เลือกธนาคาร</option>
                             {banks().map((b) => (
@@ -943,7 +1079,10 @@ export default function FarmerDashboardV2() {
                             pattern="\\d*"
                             maxLength={12}
                             value={kycForm.bankNumber}
-                            onChange={(e) => setKycForm((f) => ({ ...f, bankNumber: (e.target.value || "").replace(/\D/g, "") }))}
+                            onChange={(e) => setKycForm((f) => ({
+                                ...f,
+                                bankNumber: (e.target.value || "").replace(/\D/g, "")
+                            }))}
                         />
                     </div>
                     <div className="md:col-span-2">
@@ -952,7 +1091,7 @@ export default function FarmerDashboardV2() {
                             className="mt-1 w-full px-3 py-2 rounded-xl border hover:border-mint/60 focus:ring-2 focus:ring-mint/50 transition"
                             placeholder="กรอกที่อยู่ของคุณ"
                             value={kycForm.address}
-                            onChange={(e) => setKycForm((f) => ({ ...f, address: e.target.value }))}
+                            onChange={(e) => setKycForm((f) => ({...f, address: e.target.value}))}
                         />
                     </div>
                     <div>
@@ -1018,6 +1157,43 @@ export default function FarmerDashboardV2() {
             </Modal>
 
             <RatingModal/>
+
+            <Modal open={carbonInfoOpen} onClose={() => setCarbonInfoOpen(false)} maxWidth="max-w-md">
+                <div className="font-semibold mb-2">คาร์บอนเครดิต (tCO₂e) คืออะไร?</div>
+                <div className="text-sm space-y-2">
+                    <p>
+                        <b>tCO₂e</b> = ตันคาร์บอนไดออกไซด์เทียบเท่า เป็นหน่วยที่ใช้วัดปริมาณก๊าซเรือนกระจกทั้งหมด
+                        (เช่น CO₂, CH₄, N₂O) โดยแปลงให้เทียบเท่ากับ CO₂ หน่วยเดียวกัน
+                        เพื่อให้ง่ายต่อการเปรียบเทียบ/คำนวณ
+                    </p>
+                    <div className="rounded-lg border border-black/10 p-2 bg-black/5">
+                        <div className="font-medium">เปรียบเทียบง่ายๆ</div>
+                        <ul className="list-disc pl-5 text-charcoal/80">
+                            <li>
+                                <b>1 tCO₂e</b> ≈ การขับรถเก๋งขนาดเล็กประมาณ <b>5,000–8,000
+                                กม.</b> (ขึ้นกับรุ่นและวิธีขับ)
+                            </li>
+                            <li>
+                                <b>1 tCO₂e</b> ≈ การดูดซับของต้นไม้โตเต็มที่ประมาณ <b>45–50 ต้น</b> เป็นเวลา <b>1
+                                ปี</b> (โดยประมาณ)
+                            </li>
+                        </ul>
+                        <div className="mt-2 text-[12px] text-charcoal/60">
+                            * ค่าด้านบนเป็นการประมาณเพื่อให้เห็นภาพจริงๆ อาจเปลี่ยนแปลงตามสภาพรถ/พลังงาน/พื้นที่
+                        </div>
+                    </div>
+                    <p>
+                        <b>คาร์บอนเครดิต</b> คือ หน่วยผลลัพธ์จากการลด/กักเก็บก๊าซเรือนกระจก <b>1
+                        tCO₂e</b> ที่ผ่านการตรวจสอบได้
+                        ใช้สำหรับสร้างมูลค่า (ขาย/ชดเชย) และชี้ให้เห็นผลดีต่อสิ่งแวดล้อมจากงานของเกษตรกรครับ/ค่ะ ✔️
+                    </p>
+                </div>
+                <div className="mt-4 flex justify-end">
+                    <button className="btn-primary px-3 py-2" onClick={() => setCarbonInfoOpen(false)}>
+                        เข้าใจแล้ว
+                    </button>
+                </div>
+            </Modal>
 
         </DashboardLayout>
     );

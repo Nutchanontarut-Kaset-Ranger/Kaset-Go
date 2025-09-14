@@ -1,127 +1,429 @@
 // src/pages/CarbonCreditsPage.jsx
-import React, {useMemo, useState} from "react";
+import React, { useMemo, useState } from "react";
 import DashboardLayout from "../components/DashboardLayout.jsx";
 import Card from "../components/Card.jsx";
-import {useNavigate} from "react-router-dom";
-import {useApp} from "../context/AppContext.jsx";
+import { useNavigate } from "react-router-dom";
+import { useApp } from "../context/AppContext.jsx";
 import {
-    ResponsiveContainer, CartesianGrid, XAxis, YAxis, Tooltip, Legend,
-    AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell
+    ResponsiveContainer,
+    CartesianGrid,
+    XAxis,
+    YAxis,
+    Tooltip,
+    Legend,
+    AreaChart,
+    Area,
+    BarChart,
+    Bar,
+    PieChart,
+    Pie,
+    Cell,
 } from "recharts";
 
 /** ===== UI/Locale config ===== */
 const TIMEFRAMES = [
-    {key: "30d", label: "30 วัน", days: 30},
-    {key: "90d", label: "90 วัน", days: 90},
-    {key: "1y", label: "1 ปี", days: 365},
-    {key: "all", label: "ทั้งหมด", days: null},
+    { key: "30d", label: "30 วัน", days: 30 },
+    { key: "90d", label: "90 วัน", days: 90 },
+    { key: "1y", label: "1 ปี", days: 365 },
+    { key: "all", label: "ทั้งหมด", days: null },
 ];
-const COLORS = ["#54BE8C","#6E8AFB","#F59E0B","#10B981","#EF4444","#8B5CF6","#00A8A8","#7C3AED","#6366F1"];
+const COLORS = [
+    "#54BE8C",
+    "#6E8AFB",
+    "#F59E0B",
+    "#10B981",
+    "#EF4444",
+    "#8B5CF6",
+    "#00A8A8",
+    "#7C3AED",
+    "#6366F1",
+];
 const LOCALE = "th-TH";
-const nf = new Intl.NumberFormat(LOCALE, {maximumFractionDigits: 2});
+const nf = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
 
-const startOfDay = d => { const x=new Date(d); x.setHours(0,0,0,0); return x; };
-const startOfWeek = d => { const x=startOfDay(d); const day=(x.getDay()+6)%7; x.setDate(x.getDate()-day); return x; }; // Mon
-const startOfMonth = d => { const x=startOfDay(d); x.setDate(1); return x; };
-const fmtDate = (d, withTime=false) =>
-    new Intl.DateTimeFormat(LOCALE, withTime ? {dateStyle:"medium", timeStyle:"short"} : {day:"2-digit", month:"short", year:"numeric"}).format(d);
+const startOfDay = (d) => {
+    const x = new Date(d);
+    x.setHours(0, 0, 0, 0);
+    return x;
+};
+const startOfWeek = (d) => {
+    const x = startOfDay(d);
+    const day = (x.getDay() + 6) % 7;
+    x.setDate(x.getDate() - day);
+    return x;
+}; // Mon
+const startOfMonth = (d) => {
+    const x = startOfDay(d);
+    x.setDate(1);
+    return x;
+};
+const fmtDate = (d, withTime = false) =>
+    new Intl.DateTimeFormat(
+        LOCALE,
+        withTime
+            ? { dateStyle: "medium", timeStyle: "short" }
+            : { day: "2-digit", month: "short", year: "numeric" }
+    ).format(d);
 
+/** ========= Helpers: ดึงข้อมูลแบบ deterministic (อัปเดตครอบคลุมมากขึ้น) ========= */
+
+// ทายว่าเป็น id (อังกฤษ/ตัวเลข ติดกันยาว ๆ ไม่มีช่องว่าง และไม่ใช่อักษรไทย)
+const looksLikeId = (s) =>
+    typeof s === "string" && /^[A-Za-z0-9_-]{5,}$/.test(s) && !/[ก-๙]/.test(s);
+
+// สกัด display name จาก object หลายฟิลด์ที่พบบ่อย (ใช้ได้ทั้ง buyer/user)
+function buyerDisplayName(b) {
+    return (
+        b?.displayName ||
+        b?.nameTH ||
+        b?.name ||
+        b?.companyName ||
+        b?.orgName ||
+        b?.title ||
+        b?.shortName ||
+        null
+    );
+}
+
+// ✅ อัปเกรด: รวม index หลายชุด (jobs / buyers / users / fields)
+function ensureIndexes(db) {
+    if (!db) {
+        return { jobsById: null, buyersById: null, usersById: null, fieldsById: null };
+    }
+
+    // ---- jobsById ----
+    if (!db.jobsById) {
+        db.jobsById =
+            db.jobById || db.jobIndex || db.tasksById || db.ordersById || null;
+
+        if (!db.jobsById) {
+            const pools = [db.jobs, db.tasks, db.orders].filter(Array.isArray);
+            if (pools.length) {
+                db.jobsById = {};
+                pools.forEach((arr) => {
+                    arr.forEach((j) => {
+                        const id = j?.id ?? j?.jobId ?? j?.code ?? j?.ref ?? j?.key ?? j?.sourceId;
+                        if (id && !db.jobsById[id]) db.jobsById[id] = j;
+                    });
+                });
+            }
+        }
+
+        // keyed fallbacks
+        if (!db.jobsById) {
+            if (db.tasks && !Array.isArray(db.tasks)) db.jobsById = db.tasks;
+            else if (db.orders && !Array.isArray(db.orders)) db.jobsById = db.orders;
+        }
+    }
+
+    // ---- buyersById ----
+    if (!db.buyersById) {
+        const keyed =
+            db.buyers || db.partners || db.organizations || db.customers || db.orgs || db.accounts;
+        if (keyed && !Array.isArray(keyed)) db.buyersById = { ...keyed };
+
+        const arrays = [db.buyers, db.partners, db.organizations, db.customers, db.orgs, db.accounts].filter(Array.isArray);
+        if (arrays.length) {
+            db.buyersById = db.buyersById || {};
+            arrays.forEach((arr) => {
+                arr.forEach((b) => {
+                    const id = b?.id ?? b?.uid ?? b?.key ?? b?.orgId ?? b?.accountId;
+                    if (id && !db.buyersById[id]) db.buyersById[id] = b;
+                });
+            });
+        }
+    }
+
+    // ✅ ---- usersById (เกษตรกร/ผู้ใช้ทั่วไป) ----
+    if (!db.usersById) {
+        if (Array.isArray(db.users)) {
+            db.usersById = Object.fromEntries(
+                db.users.map((u) => [u?.id ?? u?.uid, u]).filter(([k]) => !!k)
+            );
+        } else if (db.users && !Array.isArray(db.users)) {
+            db.usersById = { ...db.users };
+        } else if (db.farmers && !Array.isArray(db.farmers)) {
+            db.usersById = { ...db.farmers };
+        } else if (Array.isArray(db.farmers)) {
+            db.usersById = Object.fromEntries(
+                db.farmers.map((u) => [u?.id ?? u?.uid, u]).filter(([k]) => !!k)
+            );
+        }
+    }
+
+    // ✅ ---- fieldsById (สำหรับ lookup เจ้าของแปลง) ----
+    if (!db.fieldsById) {
+        if (Array.isArray(db.fields)) {
+            db.fieldsById = Object.fromEntries(
+                db.fields.map((f) => [f?.id ?? f?.fieldId ?? f?.code, f]).filter(([k]) => !!k)
+            );
+        } else if (db.fields && !Array.isArray(db.fields)) {
+            db.fieldsById = { ...db.fields };
+        }
+    }
+
+    return {
+        jobsById: db.jobsById ?? null,
+        buyersById: db.buyersById ?? null,
+        usersById: db.usersById ?? null,
+        fieldsById: db.fieldsById ?? null,
+    };
+}
+
+function getJobById(db, jobId) {
+    const { jobsById } = ensureIndexes(db);
+    return jobsById?.[jobId] ?? null;
+}
+
+function getBuyerNameById(db, buyerId) {
+    const { buyersById } = ensureIndexes(db);
+    if (!buyersById || !buyerId) return null;
+    const b = buyersById[buyerId];
+    return buyerDisplayName(b);
+}
+
+// ✅ ใหม่: ดึงชื่อผู้ใช้/เกษตรกรจาก id
+function getUserNameById(db, userId) {
+    const { usersById } = ensureIndexes(db);
+    if (!usersById || !userId) return null;
+    const u = usersById[userId];
+    return buyerDisplayName(u);
+}
+
+// ✅ ใหม่: ดึงข้อมูลแปลง (ไว้หา owner)
+function getFieldById(db, fieldId) {
+    const { fieldsById } = ensureIndexes(db);
+    return fieldsById?.[fieldId] ?? null;
+}
+
+// label สำหรับฝั่ง spend (เดิม)
+const SPEND_LABELS = {
+    transfer_out: "โอนออก",
+    transfer: "โอนออก",
+    send: "โอนออก",
+    redeem: "แลกสิทธิ์",
+    exchange: "แลกสิทธิ์",
+    burn: "ตัดจ่าย",
+    usage: "การใช้/ตัดจ่าย",
+    fee: "ค่าธรรมเนียม",
+    service_fee: "ค่าธรรมเนียม",
+    admin: "ปรับปรุงระบบ",
+    adjustment: "ปรับปรุงระบบ",
+    purchase: "ซื้อเครดิต",
+    sale: "ขายเครดิต",
+    other: "อื่นๆ",
+};
+
+function toPrettySpendLabel(keyRaw) {
+    const key = String(keyRaw ?? "")
+        .toLowerCase()
+        .replace(/\s+/g, "_")
+        .replace(/-/g, "_");
+    return SPEND_LABELS[key] || SPEND_LABELS.other;
+}
+
+function humanizeSourceSpend(r) {
+    return toPrettySpendLabel(r.categoryKey ?? r.category ?? r.source);
+}
+
+/** ===== CSV (ตัด id ออกทั้งหมด) ===== */
 function downloadCsv(rows, filename = "carbon-history.csv") {
-    const headers = ["id","datetime","type","source","amount","note","balance_after","job_id"];
-    const body = rows.map(r => ([
-        r.id,
+    const headers = [
+        "datetime_iso",
+        "ประเภท",
+        "ที่มา/หมวด",
+        "จำนวนเครดิต",
+        "หมายเหตุ",
+        "คงเหลือหลังรายการ",
+    ];
+    const body = rows.map((r) => [
         new Date(r.ts).toISOString(),
-        r.amount >= 0 ? "earn" : "spend",
-        (r.source ?? "อื่นๆ").toString().replace(/"/g,'""'),
+        r.amount >= 0 ? "ได้รับ" : "ใช้ไป",
+        (r.displaySource ?? "").toString().replace(/"/g, '""'),
         r.amount,
-        (r.note ?? "").toString().replace(/"/g,'""'),
+        (r.note ?? "").toString().replace(/"/g, '""'),
         r.balanceAfter ?? "",
-        r.jobId ?? ""
-    ]));
-    const csv = [headers, ...body].map(cols => cols.map(v => `"${v}"`).join(",")).join("\n");
-    const blob = new Blob([csv], {type: "text/csv;charset=utf-8"});
+    ]);
+    const csv = [headers, ...body]
+        .map((cols) => cols.map((v) => `"${v}"`).join(","))
+        .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = filename; a.click();
+    a.href = url;
+    a.download = filename;
+    a.click();
     URL.revokeObjectURL(url);
 }
 
 /** ===== Data shaping hook ===== */
 function useCarbon(db, userId, tfKey) {
     return useMemo(() => {
-        const raw = (db?.carbonHistory?.[userId] ?? []).slice().sort((a,b) => a.ts - b.ts);
+        const raw = (db?.carbonHistory?.[userId] ?? [])
+            .slice()
+            .sort((a, b) => a.ts - b.ts);
 
-        // enrich + running balance
+        // enrich + running balance + source ที่อ่านง่าย (deterministic)
+        // enrich + running balance + source ที่อ่านง่าย (deterministic)
         let running = 0;
-        const all = raw.map(r => {
+        const all = raw.map((r) => {
+            const type = (r.type ?? (r.amount >= 0 ? "earn" : "spend")).toLowerCase();
+            let displaySource = "";
+
+            if (type === "earn") {
+                // ✅ เป้าหมายใหม่: แสดงชื่อ "เกษตรกร (เจ้าของแปลง)" แทน "ผู้รับซื้อ"
+                let farmerName =
+                    r.farmerName ||
+                    buyerDisplayName(r.farmer) ||
+                    (r.farmerId ? getUserNameById(db, r.farmerId) : null);
+
+                // 1) ลองหาเพิ่มจาก job
+                if (!farmerName && r.jobId) {
+                    const job = getJobById(db, r.jobId);
+                    farmerName =
+                        job?.farmerName ||
+                        buyerDisplayName(job?.farmer) ||
+                        (job?.farmerId ? getUserNameById(db, job.farmerId) : null);
+
+                    // 1.1) เผื่อระบุ fieldId แล้วมี owner ของแปลง
+                    if (!farmerName && job?.fieldId) {
+                        const field = getFieldById(db, job.fieldId);
+                        farmerName =
+                            field?.ownerName ||
+                            buyerDisplayName(field?.owner) ||
+                            (field?.ownerId ? getUserNameById(db, field.ownerId) : null);
+                    }
+                }
+
+                // 2) บางระบบเก็บ jobId ไว้ใน source
+                if (!farmerName && looksLikeId(r.source)) {
+                    const job = getJobById(db, r.source);
+                    if (job) {
+                        farmerName =
+                            job?.farmerName ||
+                            buyerDisplayName(job?.farmer) ||
+                            (job?.farmerId ? getUserNameById(db, job.farmerId) : null) ||
+                            // เผื่อเจอผ่าน field.owner
+                            (() => {
+                                if (!job?.fieldId) return null;
+                                const field = getFieldById(db, job.fieldId);
+                                return (
+                                    field?.ownerName ||
+                                    buyerDisplayName(field?.owner) ||
+                                    (field?.ownerId ? getUserNameById(db, field.ownerId) : null)
+                                );
+                            })();
+                    }
+                }
+
+                displaySource = farmerName || "เจ้าของแปลง (ไม่ทราบชื่อ)";
+            } else {
+                displaySource = humanizeSourceSpend(r);
+            }
+
             running += r.amount;
             return {
                 ...r,
                 date: new Date(r.ts),
-                type: r.amount >= 0 ? "earn" : "spend",
-                source: r.source ?? (r.amount >= 0
-                    ? (r.jobId ? `งาน ${r.jobId}` : "กิจกรรม")
-                    : (r.category ?? "การใช้/ตัดจ่าย")),
+                type,
+                displaySource,
                 note: r.note ?? "",
-                balanceAfter: running
+                balanceAfter: running,
             };
         });
 
-        const tf = TIMEFRAMES.find(t => t.key === tfKey) ?? TIMEFRAMES[1];
+        const tf = TIMEFRAMES.find((t) => t.key === tfKey) ?? TIMEFRAMES[1];
         const now = new Date();
-        const from = tf.days ? new Date(now.getTime() - tf.days*24*3600*1000) : new Date(0);
+        const from = tf.days
+            ? new Date(now.getTime() - tf.days * 24 * 3600 * 1000)
+            : new Date(0);
 
-        const startingBalance = all.filter(r => r.date < from).reduce((s,r)=>s+r.amount, 0);
-        const inRange = all.filter(r => r.date >= from);
+        const startingBalance = all
+            .filter((r) => r.date < from)
+            .reduce((s, r) => s + r.amount, 0);
+        const inRange = all.filter((r) => r.date >= from);
 
         const totals = {
-            balance: all.reduce((s,r)=>s+r.amount, 0),
-            earned: all.filter(r=>r.amount>=0).reduce((s,r)=>s+r.amount, 0),
-            spent:  Math.abs(all.filter(r=>r.amount<0).reduce((s,r)=>s+r.amount, 0)),
+            balance: all.reduce((s, r) => s + r.amount, 0),
+            earned: all
+                .filter((r) => r.amount >= 0)
+                .reduce((s, r) => s + r.amount, 0),
+            spent: Math.abs(
+                all.filter((r) => r.amount < 0).reduce((s, r) => s + r.amount, 0)
+            ),
             count: inRange.length,
-            lastTs: all.at(-1)?.ts ?? Date.now()
+            lastTs: all.at(-1)?.ts ?? Date.now(),
         };
 
         // choose bucket
         let bucketFn = startOfDay;
-        if (tf.key === "1y" || tf.key === "all" || (tf.days && tf.days > 120)) bucketFn = startOfMonth;
+        if (tf.key === "1y" || tf.key === "all" || (tf.days && tf.days > 120))
+            bucketFn = startOfMonth;
         else if (tf.days && tf.days > 35) bucketFn = startOfWeek;
 
         // cumulative
         const cum = [];
         let acc = startingBalance;
-        cum.push({x: from, name: fmtDate(from), value: acc});
-        inRange.forEach(r => {
+        cum.push({ x: from, name: fmtDate(from), value: acc });
+        inRange.forEach((r) => {
             acc += r.amount;
-            cum.push({x: r.date, name: fmtDate(r.date), value: acc});
+            cum.push({ x: r.date, name: fmtDate(r.date), value: acc });
         });
 
         // per-period
         const map = new Map();
-        inRange.forEach(r => {
+        inRange.forEach((r) => {
             const k = bucketFn(r.date).getTime();
-            const v = map.get(k) ?? {x:new Date(k), name:"", earn:0, spend:0, net:0};
-            if (r.amount >= 0) v.earn += r.amount; else v.spend += Math.abs(r.amount);
+            const v =
+                map.get(k) ?? { x: new Date(k), name: "", earn: 0, spend: 0, net: 0 };
+            if (r.amount >= 0) v.earn += r.amount;
+            else v.spend += Math.abs(r.amount);
             v.net += r.amount;
-            v.name = bucketFn === startOfMonth
-                ? new Intl.DateTimeFormat(LOCALE,{month:"short", year:"2-digit"}).format(v.x)
-                : fmtDate(v.x);
+            v.name =
+                bucketFn === startOfMonth
+                    ? new Intl.DateTimeFormat(LOCALE, {
+                        month: "short",
+                        year: "2-digit",
+                    }).format(v.x)
+                    : fmtDate(v.x);
             map.set(k, v);
         });
-        const period = Array.from(map.values()).sort((a,b)=>a.x-b.x);
+        const period = Array.from(map.values()).sort((a, b) => a.x - b.x);
 
-        // pies
+        // pies (ใช้ displaySource ที่เป็นมิตร)
         const earnBy = {};
         const spendBy = {};
-        all.forEach(r => {
-            if (r.amount >= 0) earnBy[r.source] = (earnBy[r.source] ?? 0) + r.amount;
-            else spendBy[r.source] = (spendBy[r.source] ?? 0) + Math.abs(r.amount);
+        all.forEach((r) => {
+            if (r.amount >= 0) {
+                const key = r.displaySource || "อื่นๆ";
+                earnBy[key] = (earnBy[key] ?? 0) + r.amount;
+            } else {
+                const key = r.displaySource || "การใช้/ตัดจ่าย";
+                spendBy[key] = (spendBy[key] ?? 0) + Math.abs(r.amount);
+            }
         });
-        const earnPie = Object.entries(earnBy).map(([name,value]) => ({name, value}));
-        const spendPie = Object.entries(spendBy).map(([name,value]) => ({name, value}));
+        const earnPie = Object.entries(earnBy).map(([name, value]) => ({
+            name,
+            value,
+        }));
+        const spendPie = Object.entries(spendBy).map(([name, value]) => ({
+            name,
+            value,
+        }));
 
-        return {all, inRange, from, now, totals, cum, period, earnPie, spendPie, bucket:
-                bucketFn===startOfMonth ? "เดือน" : bucketFn===startOfWeek ? "สัปดาห์" : "วัน"};
+        return {
+            all,
+            inRange,
+            from,
+            now,
+            totals,
+            cum,
+            period,
+            earnPie,
+            spendPie,
+            bucket:
+                bucketFn === startOfMonth ? "เดือน" : bucketFn === startOfWeek ? "สัปดาห์" : "วัน",
+        };
     }, [db, userId, tfKey]);
 }
 
@@ -131,14 +433,11 @@ function ChartTooltip({ active, payload, label }) {
 
     const formatLabel = (v) => {
         if (v == null) return "";
-        // กรณีเป็น Date object หรือ timestamp ของวันที่
         if (v instanceof Date) return fmtDate(v);
         if (typeof v === "number" && !Number.isNaN(v)) {
-            // ถ้าเป็น timestamp (ms) ให้ฟอร์แมตเป็นวันที่
             if (v > 1e11) return fmtDate(new Date(v));
             return nf.format(v);
         }
-        // บางกรณี Recharts อาจส่ง object ที่มี getTime
         if (typeof v === "object" && "getTime" in v) return fmtDate(new Date(v));
         return String(v);
     };
@@ -148,9 +447,14 @@ function ChartTooltip({ active, payload, label }) {
             <div className="font-medium mb-1">{formatLabel(label)}</div>
             {payload.map((x, i) => (
                 <div key={i} className="flex items-center gap-2">
-                    <span className="inline-block h-2 w-2 rounded" style={{ background: x.color }} />
+          <span
+              className="inline-block h-2 w-2 rounded"
+              style={{ background: x.color }}
+          />
                     <span className="min-w-14">{x.name}:</span>
-                    <span className="font-semibold">{nf.format(Number(x.value ?? 0))}</span>
+                    <span className="font-semibold">
+            {nf.format(Number(x.value ?? 0))}
+          </span>
                 </div>
             ))}
         </div>
@@ -159,7 +463,7 @@ function ChartTooltip({ active, payload, label }) {
 
 /** ===== Page ===== */
 export default function CarbonCreditsPage() {
-    const {db, user} = useApp();
+    const { db, user } = useApp();
     const navigate = useNavigate();
 
     const [tf, setTf] = useState("90d");
@@ -168,18 +472,18 @@ export default function CarbonCreditsPage() {
     const [q, setQ] = useState("");
     const [desc, setDesc] = useState(true);
 
-    const {all, inRange, from, now, totals, cum, period, earnPie, spendPie, bucket} =
+    const { all, inRange, from, now, totals, cum, period, earnPie, spendPie, bucket } =
         useCarbon(db, user.id, tf);
 
     const filtered = useMemo(() => {
         const kw = q.trim().toLowerCase();
-        const rows = all.slice().sort((a,b) => desc ? (b.ts - a.ts) : (a.ts - b.ts));
+        const rows = all.slice().sort((a, b) => (desc ? b.ts - a.ts : a.ts - b.ts));
         if (!kw) return rows;
-        return rows.filter(r =>
-            (r.source ?? "").toLowerCase().includes(kw) ||
-            (r.note ?? "").toLowerCase().includes(kw) ||
-            (r.jobId ?? "").toString().toLowerCase().includes(kw) ||
-            new Date(r.ts).toLocaleString(LOCALE).toLowerCase().includes(kw)
+        return rows.filter(
+            (r) =>
+                (r.displaySource ?? "").toLowerCase().includes(kw) ||
+                (r.note ?? "").toLowerCase().includes(kw) ||
+                new Date(r.ts).toLocaleString(LOCALE).toLowerCase().includes(kw)
         );
     }, [all, q, desc]);
 
@@ -193,18 +497,29 @@ export default function CarbonCreditsPage() {
                     ช่วงเวลา: {fmtDate(from)} – {fmtDate(now)} • รายการ {inRange.length}
                 </div>
                 <div className="flex items-center gap-2">
-                    {TIMEFRAMES.map(t => (
-                        <button key={t.key}
-                                className={`px-3 py-1.5 rounded-md text-xs border ${
-                                    tf===t.key ? "bg-emerald-600 text-white border-emerald-600" : "bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
-                                }`}
-                                onClick={()=>setTf(t.key)}>{t.label}</button>
+                    {TIMEFRAMES.map((t) => (
+                        <button
+                            key={t.key}
+                            className={`px-3 py-1.5 rounded-md text-xs border ${
+                                tf === t.key
+                                    ? "bg-emerald-600 text-white border-emerald-600"
+                                    : "bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
+                            }`}
+                            onClick={() => setTf(t.key)}
+                        >
+                            {t.label}
+                        </button>
                     ))}
-                    <button className="px-3 py-1.5 rounded-md text-xs border bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
-                            onClick={()=>downloadCsv(all)}>
+                    <button
+                        className="px-3 py-1.5 rounded-md text-xs border bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
+                        onClick={() => downloadCsv(all)}
+                    >
                         ส่งออก CSV
                     </button>
-                    <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => navigate('/farmer-dashboard')}>
+                    <button
+                        className="btn-primary px-3 py-1.5 text-xs"
+                        onClick={() => navigate("/farmer-dashboard")}
+                    >
                         กลับหน้าแรก
                     </button>
                 </div>
@@ -214,17 +529,25 @@ export default function CarbonCreditsPage() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                 <Card>
                     <div className="text-xs text-charcoal/60 mb-1">ยอดคงเหลือ</div>
-                    <div className="text-2xl font-semibold text-emerald-700">{nf.format(totals.balance)} เครดิต</div>
-                    <div className="text-xs text-charcoal/60">อัปเดตล่าสุด: {fmtDate(new Date(totals.lastTs), true)}</div>
+                    <div className="text-2xl font-semibold text-emerald-700">
+                        {nf.format(totals.balance)} เครดิต
+                    </div>
+                    <div className="text-xs text-charcoal/60">
+                        อัปเดตล่าสุด: {fmtDate(new Date(totals.lastTs), true)}
+                    </div>
                 </Card>
                 <Card>
                     <div className="text-xs text-charcoal/60 mb-1">ได้รับทั้งหมด</div>
-                    <div className="text-xl font-semibold text-emerald-600">+{nf.format(totals.earned)} เครดิต</div>
+                    <div className="text-xl font-semibold text-emerald-600">
+                        +{nf.format(totals.earned)} เครดิต
+                    </div>
                     <div className="text-xs text-charcoal/60">นับตั้งแต่เริ่มใช้งาน</div>
                 </Card>
                 <Card>
                     <div className="text-xs text-charcoal/60 mb-1">ใช้ไปทั้งหมด</div>
-                    <div className="text-xl font-semibold text-red-600">-{nf.format(totals.spent)} เครดิต</div>
+                    <div className="text-xl font-semibold text-red-600">
+                        -{nf.format(totals.spent)} เครดิต
+                    </div>
                     <div className="text-xs text-charcoal/60">รวมการแลก/โอน/ตัดจ่าย</div>
                 </Card>
             </div>
@@ -235,10 +558,26 @@ export default function CarbonCreditsPage() {
                     <div className="flex items-center justify-between mb-2">
                         <div className="heading">แนวโน้มคาร์บอนเครดิต</div>
                         <div className="flex gap-1">
-                            <button className={`px-2 py-1 text-xs rounded ${mode==='cum'?'bg-emerald-600 text-white':'bg-emerald-50 text-emerald-700'}`}
-                                    onClick={()=>setMode('cum')}>สะสม</button>
-                            <button className={`px-2 py-1 text-xs rounded ${mode==='period'?'bg-emerald-600 text-white':'bg-emerald-50 text-emerald-700'}`}
-                                    onClick={()=>setMode('period')}>ตาม{bucket}</button>
+                            <button
+                                className={`px-2 py-1 text-xs rounded ${
+                                    mode === "cum"
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-emerald-50 text-emerald-700"
+                                }`}
+                                onClick={() => setMode("cum")}
+                            >
+                                สะสม
+                            </button>
+                            <button
+                                className={`px-2 py-1 text-xs rounded ${
+                                    mode === "period"
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-emerald-50 text-emerald-700"
+                                }`}
+                                onClick={() => setMode("period")}
+                            >
+                                ตาม{bucket}
+                            </button>
                         </div>
                     </div>
                     <div className="h-80">
@@ -247,28 +586,42 @@ export default function CarbonCreditsPage() {
                                 <AreaChart data={cum}>
                                     <defs>
                                         <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="#54BE8C" stopOpacity={0.6}/>
-                                            <stop offset="100%" stopColor="#54BE8C" stopOpacity={0}/>
+                                            <stop offset="0%" stopColor="#54BE8C" stopOpacity={0.6} />
+                                            <stop offset="100%" stopColor="#54BE8C" stopOpacity={0} />
                                         </linearGradient>
                                     </defs>
-                                    <CartesianGrid strokeDasharray="3 3"/>
-                                    <XAxis dataKey="x"
-                                           tickFormatter={v => new Intl.DateTimeFormat(LOCALE,{day:"2-digit",month:"short"}).format(new Date(v))}
-                                           stroke="#2C444C"/>
-                                    <YAxis stroke="#2C444C" tickFormatter={(v)=>nf.format(v)}/>
-                                    <Tooltip content={<ChartTooltip/>}/>
-                                    <Area type="monotone" dataKey="value" name="ยอดสะสม" stroke="#618F00" fill="url(#g1)" strokeWidth={2}/>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis
+                                        dataKey="x"
+                                        tickFormatter={(v) =>
+                                            new Intl.DateTimeFormat(LOCALE, {
+                                                day: "2-digit",
+                                                month: "short",
+                                            }).format(new Date(v))
+                                        }
+                                        stroke="#2C444C"
+                                    />
+                                    <YAxis stroke="#2C444C" tickFormatter={(v) => nf.format(v)} />
+                                    <Tooltip content={<ChartTooltip />} />
+                                    <Area
+                                        type="monotone"
+                                        dataKey="value"
+                                        name="ยอดสะสม"
+                                        stroke="#618F00"
+                                        fill="url(#g1)"
+                                        strokeWidth={2}
+                                    />
                                 </AreaChart>
                             ) : (
                                 <BarChart data={period}>
-                                    <CartesianGrid strokeDasharray="3 3"/>
-                                    <XAxis dataKey="name" stroke="#2C444C"/>
-                                    <YAxis stroke="#2C444C" tickFormatter={(v)=>nf.format(v)}/>
+                                    <CartesianGrid strokeDasharray="3 3" />
+                                    <XAxis dataKey="name" stroke="#2C444C" />
+                                    <YAxis stroke="#2C444C" tickFormatter={(v) => nf.format(v)} />
                                     <Legend />
-                                    <Tooltip content={<ChartTooltip/>}/>
-                                    <Bar dataKey="earn" name="ได้รับ" stackId="s" fill="#54BE8C"/>
-                                    <Bar dataKey="spend" name="ใช้ไป" stackId="s" fill="#EF4444"/>
-                                    <Bar dataKey="net" name="สุทธิ" fill="#6E8AFB"/>
+                                    <Tooltip content={<ChartTooltip />} />
+                                    <Bar dataKey="earn" name="ได้รับ" stackId="s" fill="#54BE8C" />
+                                    <Bar dataKey="spend" name="ใช้ไป" stackId="s" fill="#EF4444" />
+                                    <Bar dataKey="net" name="สุทธิ" fill="#6E8AFB" />
                                 </BarChart>
                             )}
                         </ResponsiveContainer>
@@ -282,24 +635,53 @@ export default function CarbonCreditsPage() {
                     <div className="flex items-center justify-between mb-2">
                         <div className="heading">สัดส่วนเครดิต</div>
                         <div className="flex gap-1">
-                            <button className={`px-2 py-1 text-xs rounded ${pieTab==='earn'?'bg-emerald-600 text-white':'bg-emerald-50 text-emerald-700'}`}
-                                    onClick={()=>setPieTab('earn')}>ที่มาเครดิต</button>
-                            <button className={`px-2 py-1 text-xs rounded ${pieTab==='spend'?'bg-emerald-600 text-white':'bg-emerald-50 text-emerald-700'}`}
-                                    onClick={()=>setPieTab('spend')}>การใช้เครดิต</button>
+                            <button
+                                className={`px-2 py-1 text-xs rounded ${
+                                    pieTab === "earn"
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-emerald-50 text-emerald-700"
+                                }`}
+                                onClick={() => setPieTab("earn")}
+                            >
+                                ที่มาเครดิต
+                            </button>
+                            <button
+                                className={`px-2 py-1 text-xs rounded ${
+                                    pieTab === "spend"
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-emerald-50 text-emerald-700"
+                                }`}
+                                onClick={() => setPieTab("spend")}
+                            >
+                                การใช้เครดิต
+                            </button>
                         </div>
                     </div>
                     <div className="h-80">
                         <ResponsiveContainer>
                             <PieChart>
-                                <Tooltip content={<ChartTooltip/>}/>
+                                <Tooltip content={<ChartTooltip />} />
                                 <Legend />
-                                <Pie data={pie} dataKey="value" nameKey="name" innerRadius={55} outerRadius={95} paddingAngle={2}>
-                                    {pie.map((e,i)=>(<Cell key={i} fill={COLORS[i % COLORS.length]}/>))}
+                                <Pie
+                                    data={pie}
+                                    dataKey="value"
+                                    nameKey="name"
+                                    innerRadius={55}
+                                    outerRadius={95}
+                                    paddingAngle={2}
+                                >
+                                    {pie.map((e, i) => (
+                                        <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                                    ))}
                                 </Pie>
                             </PieChart>
                         </ResponsiveContainer>
                     </div>
-                    {!pie.length && <div className="text-center text-sm text-charcoal/50">ยังไม่มีข้อมูลสำหรับสัดส่วน</div>}
+                    {!pie.length && (
+                        <div className="text-center text-sm text-charcoal/50">
+                            ยังไม่มีข้อมูลสำหรับสัดส่วน
+                        </div>
+                    )}
                 </Card>
             </div>
 
@@ -311,11 +693,14 @@ export default function CarbonCreditsPage() {
                         <input
                             id="history-search"
                             className="px-3 py-2 rounded-md text-sm border border-emerald-200 focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                            placeholder="ค้นหา (ที่มา/หมายเหตุ/รหัสงาน/วันที่)"
-                            value={q} onChange={e=>setQ(e.target.value)}
+                            placeholder="ค้นหา (ที่มา/หมายเหตุ/วันที่)"
+                            value={q}
+                            onChange={(e) => setQ(e.target.value)}
                         />
-                        <button className="px-3 py-2 rounded-md text-sm border bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
-                                onClick={()=>setDesc(v=>!v)}>
+                        <button
+                            className="px-3 py-2 rounded-md text-sm border bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-700"
+                            onClick={() => setDesc((v) => !v)}
+                        >
                             เรียงวันที่ {desc ? "ใหม่ → เก่า" : "เก่า → ใหม่"}
                         </button>
                     </div>
@@ -334,26 +719,43 @@ export default function CarbonCreditsPage() {
                         </tr>
                         </thead>
                         <tbody>
-                        {filtered.map(r => (
+                        {filtered.map((r) => (
                             <tr key={r.id} className="border-t hover:bg-emerald-50/40">
-                                <td className="py-2 px-2 whitespace-nowrap">{fmtDate(new Date(r.ts), true)}</td>
-                                <td className="px-2">
-                  <span className={`px-2 py-0.5 rounded-full text-xs ${
-                      r.type==='earn' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'
-                  }`}>{r.type==='earn' ? 'ได้รับ' : 'ใช้ไป'}</span>
+                                <td className="py-2 px-2 whitespace-nowrap">
+                                    {fmtDate(new Date(r.ts), true)}
                                 </td>
-                                <td className="px-2">{r.source}</td>
+                                <td className="px-2">
+                    <span
+                        className={`px-2 py-0.5 rounded-full text-xs ${
+                            r.type === "earn"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-red-100 text-red-700"
+                        }`}
+                    >
+                      {r.type === "earn" ? "ได้รับ" : "ใช้ไป"}
+                    </span>
+                                </td>
+                                <td className="px-2">{r.displaySource}</td>
                                 <td className="px-2 max-w-[26rem] truncate" title={r.note || ""}>
                                     {r.note || <span className="text-charcoal/40">—</span>}
                                 </td>
-                                <td className={`px-2 text-right ${r.type==='earn'?'text-emerald-700':'text-red-600'}`}>
-                                    {r.type==='earn' ? '+' : '-'}{nf.format(Math.abs(r.amount))}
+                                <td
+                                    className={`px-2 text-right ${
+                                        r.type === "earn" ? "text-emerald-700" : "text-red-600"
+                                    }`}
+                                >
+                                    {r.type === "earn" ? "+" : "-"}
+                                    {nf.format(Math.abs(r.amount))}
                                 </td>
                                 <td className="px-2 text-right">{nf.format(r.balanceAfter)}</td>
                             </tr>
                         ))}
                         {!filtered.length && (
-                            <tr><td colSpan={6} className="py-8 text-center text-charcoal/50">ยังไม่มีข้อมูล</td></tr>
+                            <tr>
+                                <td colSpan={6} className="py-8 text-center text-charcoal/50">
+                                    ยังไม่มีข้อมูล
+                                </td>
+                            </tr>
                         )}
                         </tbody>
                     </table>
@@ -361,4 +763,50 @@ export default function CarbonCreditsPage() {
             </Card>
         </DashboardLayout>
     );
+}
+
+/** ===== Utilities for one-time migration (optional to use elsewhere) ===== */
+export function buildIndexesFromLegacy(db) {
+    if (!db) return db;
+    if (!db.jobsById && Array.isArray(db.jobs)) {
+        db.jobsById = Object.fromEntries(
+            db.jobs.map((j) => [j.id ?? j.jobId ?? j.code, j]).filter(([k]) => !!k)
+        );
+    }
+    if (!db.buyersById) {
+        if (Array.isArray(db.buyers)) {
+            db.buyersById = Object.fromEntries(
+                db.buyers.map((b) => [b.id ?? b.uid, b]).filter(([k]) => !!k)
+            );
+        } else if (db.buyers && !Array.isArray(db.buyers)) {
+            db.buyersById = db.buyers;
+        } else if (db.organizations && !Array.isArray(db.organizations)) {
+            db.buyersById = db.organizations;
+        }
+    }
+    return db;
+}
+
+export function backfillHistoryBuyerFromJobs(db) {
+    if (!db?.carbonHistory || !db.jobsById) return;
+    Object.keys(db.carbonHistory).forEach((uid) => {
+        db.carbonHistory[uid].forEach((r) => {
+            const isEarn = (r.type ?? (r.amount >= 0 ? "earn" : "spend")) === "earn";
+            if (!isEarn) return;
+            if (r.buyerId && r.buyerName) return;
+
+            const job = r.jobId ? db.jobsById[r.jobId] : null;
+            const buyerId =
+                r.buyerId ?? job?.buyerId ?? r?.buyer?.id ?? r?.buyer?.uid ?? null;
+            const buyerName =
+                r.buyerName ??
+                job?.buyerName ??
+                r?.buyer?.displayName ??
+                r?.buyer?.name ??
+                null;
+
+            if (buyerId) r.buyerId = buyerId;
+            if (buyerName) r.buyerName = buyerName;
+        });
+    });
 }
